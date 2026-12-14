@@ -1,0 +1,30 @@
+# Environment & secrets (NEVER commit .env)
+.env
+.env.*
+!.env.example
+
+# Dependencies & build outputs
+node_modules/
+dist/
+out-tsc/
+tmp/
+*.tsbuildinfo
+.angular/
+coverage/
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Generated agent/editor helpers
+backend/.agents/
+backend/.claude/
+backend/AGENTS.md
+backend/CLAUDE.md
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
