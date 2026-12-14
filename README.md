@@ -48,6 +48,7 @@ Candidates upload their resume (PDF, DOCX, TXT, or pasted text), select a target
 
 ## Key Features
 
+- **Multi-Industry Support (16 Seeded Tracks + Custom Roles)**: Ready out-of-the-box for **Engineering/Tech**, **Finance**, **Marketing**, **Sales**, **HR**, **UI/UX Design**, **Consulting**, **Operations**, and **Healthcare**, with domain-aware interviewer personas and dynamic report labels.
 - **Resume-Aware AI Questioning & Anti-Repeat Memory**: Extracts raw text from `.pdf` (`pdf-parse`), `.docx` (`mammoth`), and `.txt`/`.md` files, and rotates focus areas and interview angles while avoiding previously asked questions across sessions.
 - **Adaptive Expertise & Tone Confidence Tracking**: Start at **Beginner**, **Intermediate**, or **Professional**. Combines `Web Audio API` microphone prosody metrics (vocal energy, fluency, speaking pace, hedging detection) with LLM evaluation to step difficulty up gradually (`Beginner → Intermediate → Professional → Expert`) as you answer confidently.
 - **Google Meet / Zoom Call Experience**:

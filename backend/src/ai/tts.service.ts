@@ -117,7 +117,9 @@ export class TtsService {
   private normalizeForSpeech(text: string): string {
     return text
       .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/[`*_#]/g, '')
+      .replace(/[`*_#<>]/g, ' ')
+      .replace(/\p{Cc}/gu, ' ')
+      .replace(/&/g, '&amp;')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 1500);

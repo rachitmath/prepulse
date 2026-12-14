@@ -566,7 +566,15 @@ const COUNTDOWN_SHOW_AFTER_MS = 1800;
                 title="Mute/Unmute AI Voice"
               >
                 <span class="dock-ico">{{ speech.ttsMuted() ? '🔈' : '🔊' }}</span>
-                <span class="dock-lbl">{{ speech.ttsMuted() ? 'AI Muted' : 'AI Audio' }}</span>
+                <span class="dock-lbl">
+                  {{
+                    speech.ttsMuted()
+                      ? 'AI Muted'
+                      : speech.audioMode() === 'neural'
+                        ? 'HD Voice'
+                        : 'Fallback Voice'
+                  }}
+                </span>
               </button>
 
               <button

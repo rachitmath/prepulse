@@ -192,7 +192,7 @@ import {
                   type="text"
                   class="input-field"
                   [(ngModel)]="customTitle"
-                  placeholder="Role title (e.g. Staff Android Engineer)"
+                  placeholder="Role title (e.g. Brand Strategist or Staff Engineer)"
                 />
                 <input
                   type="text"
@@ -204,8 +204,14 @@ import {
               <input
                 type="text"
                 class="input-field"
+                [(ngModel)]="customCategory"
+                placeholder="Industry / Category (e.g. Finance, Marketing, Healthcare, Engineering)"
+              />
+              <input
+                type="text"
+                class="input-field"
                 [(ngModel)]="customFocus"
-                placeholder="Focus areas comma-separated (e.g. Kotlin, Architecture, Testing)"
+                placeholder="Focus areas comma-separated (e.g. Financial Modeling, Forecasting, Stakeholder Comms)"
               />
               <button
                 type="button"
@@ -857,6 +863,7 @@ export class DashboardComponent implements OnInit {
   pasteTitle = '';
   pasteText = '';
   customTitle = '';
+  customCategory = 'General';
   customLevel = 'Senior';
   customFocus = '';
 
@@ -1008,10 +1015,13 @@ export class DashboardComponent implements OnInit {
     this.api
       .createJobProfile({
         title: this.customTitle.trim(),
-        category: 'Custom',
+        category: this.customCategory.trim() || 'General',
         level: this.customLevel.trim() || 'Mid-Level',
         description: `Custom interview preparation track for ${this.customTitle.trim()}.`,
-        focusAreas: areas.length >= 2 ? areas : ['Core Technical Skills', 'System Design'],
+        focusAreas:
+          areas.length >= 2
+            ? areas
+            : ['Core Domain Expertise', 'Problem Solving & Execution'],
       })
       .subscribe({
         next: (created) => {
@@ -1019,6 +1029,7 @@ export class DashboardComponent implements OnInit {
           this.selectedProfileId.set(created.id);
           this.selectedCategory.set('All');
           this.customTitle = '';
+          this.customCategory = 'General';
           this.customFocus = '';
           this.showCustomProfile.set(false);
         },

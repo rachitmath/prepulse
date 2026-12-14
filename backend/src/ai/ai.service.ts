@@ -20,7 +20,26 @@ const DIFFICULTY_LADDER: DifficultyLevel[] = [
   'Expert',
 ];
 
-const DIFFICULTY_GUIDANCE: Record<DifficultyLevel, string> = {
+const TECH_CATEGORIES = new Set([
+  'engineering',
+  'backend',
+  'frontend',
+  'architecture',
+  'ai & ml',
+  'infrastructure',
+  'data',
+  'it',
+  'software',
+  'devops',
+  'cybersecurity',
+]);
+
+function isTechCategory(category?: string): boolean {
+  if (!category) return false;
+  return TECH_CATEGORIES.has(category.trim().toLowerCase());
+}
+
+const TECH_DIFFICULTY_GUIDANCE: Record<DifficultyLevel, string> = {
   Beginner:
     'Foundational level: ask clear, approachable questions focusing on core concepts and basic practical usage without intimidating edge cases.',
   Intermediate:
@@ -29,6 +48,17 @@ const DIFFICULTY_GUIDANCE: Record<DifficultyLevel, string> = {
     'Professional/Senior level: probe production reliability, scalability, performance bottlenecks, and nuanced architectural tradeoffs.',
   Expert:
     'Staff/Expert level: challenge the candidate with high-scale distributed systems design, failure-mode resilience, and deep internals.',
+};
+
+const GENERAL_DIFFICULTY_GUIDANCE: Record<DifficultyLevel, string> = {
+  Beginner:
+    'Foundational level: ask clear, approachable questions covering core domain principles, terminology, and everyday workflow examples.',
+  Intermediate:
+    'Intermediate level: ask practical case-based questions, prioritization decisions, KPI tradeoffs, and stakeholder collaboration.',
+  Professional:
+    'Professional/Senior level: probe strategic leadership, cross-functional conflict, ROI/budget tradeoffs, and high-stakes execution.',
+  Expert:
+    'Executive/Expert level: challenge the candidate with ambiguous organization-wide strategy, risk governance, and complex market/operational turnarounds.',
 };
 
 const KNOWN_SKILLS = [
@@ -62,15 +92,48 @@ const KNOWN_SKILLS = [
   'Machine Learning',
   'PyTorch',
   'SQL',
+  'Financial Modeling',
+  'FP&A',
+  'Valuation',
+  'Excel',
+  'Budgeting',
+  'Forecasting',
+  'SEO',
+  'Google Analytics',
+  'Paid Acquisition',
+  'CRM',
+  'Salesforce',
+  'Pipeline Management',
+  'Negotiation',
+  'Talent Acquisition',
+  'Employee Relations',
+  'Figma',
+  'UX Research',
+  'Design Systems',
+  'Supply Chain',
+  'Lean Six Sigma',
+  'Project Management',
+  'Stakeholder Management',
+  'HIPAA',
+  'Clinical Operations',
 ];
 
-const INTERVIEW_ANGLES = [
+const TECH_INTERVIEW_ANGLES = [
   'a real-world production debugging scenario',
   'an architecture and engineering tradeoff discussion',
   'a performance bottleneck and scaling challenge',
   'a deep dive into a specific project or skill from their resume',
   'a security, reliability, and edge-case failure scenario',
   'a code quality, testing, and refactoring scenario',
+];
+
+const GENERAL_INTERVIEW_ANGLES = [
+  'a real-world case study or client scenario',
+  'a measurable ROI, KPI, and budget tradeoff discussion',
+  'a cross-functional stakeholder alignment challenge',
+  'a deep dive into a key achievement or initiative from their resume',
+  'a tight-deadline crisis or compliance/risk decision scenario',
+  'a process improvement and execution strategy scenario',
 ];
 
 @Injectable()
@@ -142,19 +205,23 @@ ${text.slice(0, 12000)}`;
   }): Promise<{ question: string; topic: string; difficulty: DifficultyLevel }> {
     const firstName = params.candidateName.split(' ')[0] || 'there';
     const difficulty: DifficultyLevel = params.startingDifficulty || 'Intermediate';
+    const isTech = isTechCategory(params.jobProfile.category);
+    const angles = isTech ? TECH_INTERVIEW_ANGLES : GENERAL_INTERVIEW_ANGLES;
+    const guidance = (isTech ? TECH_DIFFICULTY_GUIDANCE : GENERAL_DIFFICULTY_GUIDANCE)[
+      difficulty
+    ];
     const skillsList = params.resumeSummary?.skills?.length
       ? params.resumeSummary.skills.join(', ')
-      : 'general software engineering';
+      : params.jobProfile.category;
 
     const focusAreas = params.jobProfile.focusAreas.length
       ? params.jobProfile.focusAreas
-      : ['Core Architecture'];
+      : ['Core Competency'];
     const recentTopicSet = new Set((params.previousTopics || []).slice(0, 2));
     const freshTopics = focusAreas.filter((f) => !recentTopicSet.has(f));
     const topicPool = freshTopics.length ? freshTopics : focusAreas;
     const chosenFocus = topicPool[Math.floor(Math.random() * topicPool.length)];
-    const chosenAngle =
-      INTERVIEW_ANGLES[Math.floor(Math.random() * INTERVIEW_ANGLES.length)];
+    const chosenAngle = angles[Math.floor(Math.random() * angles.length)];
 
     const avoidBlock = params.previousQuestions?.length
       ? `\nDo NOT repeat or closely paraphrase any of these questions already asked to this candidate in prior sessions:\n${params.previousQuestions
@@ -165,8 +232,11 @@ ${text.slice(0, 12000)}`;
 
     if (this.geminiClient) {
       try {
-        const prompt = `You are a friendly, sharp senior technical interviewer conducting a live video & screen-share interview with ${params.candidateName} for the "${params.jobProfile.title}" (${params.jobProfile.level}) role.
-Candidate selected starting difficulty: "${difficulty}" — ${DIFFICULTY_GUIDANCE[difficulty]}
+        const persona = isTech
+          ? 'senior technical interviewer'
+          : `senior ${params.jobProfile.category} hiring manager`;
+        const prompt = `You are a friendly, sharp ${persona} conducting a live video & screen-share interview with ${params.candidateName} for the "${params.jobProfile.title}" (${params.jobProfile.level}) role.
+Candidate selected starting difficulty: "${difficulty}" — ${guidance}
 All role focus areas: ${focusAreas.join(', ')}.
 For THIS Question 1, start specifically with "${chosenFocus}" framed around ${chosenAngle} at the "${difficulty}" level.
 Candidate resume skills: ${skillsList}.
@@ -174,7 +244,7 @@ Resume excerpt:
 ${(params.resumeText || 'No resume uploaded').slice(0, 4000)}
 ${avoidBlock}
 
-Generate a concise, natural spoken opening greeting and a fresh, distinct Question 1 of ${params.totalQuestions} tailored to "${difficulty}" difficulty. Keep it conversational (2-4 sentences) so it sounds great read aloud.
+Generate a concise, natural spoken opening greeting that starts with "Welcome to PrepPulse" and then asks a fresh, distinct Question 1 of ${params.totalQuestions} tailored to "${difficulty}" difficulty. Keep it conversational (2-4 sentences) so it sounds great read aloud.
 Return JSON: { "question": string, "topic": string }`;
 
         const res = await this.geminiClient.models.generateContent({
@@ -188,7 +258,7 @@ Return JSON: { "question": string, "topic": string }`;
         const parsed = this.safeJsonParse<{ question?: string; topic?: string }>(res.text ?? '');
         if (parsed?.question) {
           return {
-            question: parsed.question,
+            question: this.ensurePrepPulseWelcome(parsed.question),
             topic: parsed.topic || chosenFocus,
             difficulty,
           };
@@ -203,10 +273,10 @@ Return JSON: { "question": string, "topic": string }`;
       : `I'm excited to learn about your background.`;
 
     const questionByDifficulty: Record<DifficultyLevel, string> = {
-      Beginner: `Hi ${firstName}, welcome to your ${params.jobProfile.title} practice interview! ${resumeHook} Let's start comfortably with the fundamentals of ${chosenFocus}: in simple terms, what problem does it solve and how have you used it in a project?`,
-      Intermediate: `Hi ${firstName}, welcome to your ${params.jobProfile.title} mock interview! ${resumeHook} Let's start with ${chosenFocus} through ${chosenAngle}: can you walk me through a practical implementation you worked on and the tradeoffs you made?`,
-      Professional: `Hi ${firstName}, welcome to your ${params.jobProfile.title} interview! ${resumeHook} Let's dive into ${chosenFocus} around ${chosenAngle}: how would you design this for high reliability and performance under real production load?`,
-      Expert: `Hi ${firstName}, welcome! Let's jump straight into ${chosenFocus} around ${chosenAngle}: walk me through how you'd architect a fault-tolerant, globally scaled solution and handle subtle failure modes.`,
+      Beginner: `Welcome to PrepPulse, ${firstName}! Let's begin your ${params.jobProfile.title} practice interview. ${resumeHook} Let's start comfortably with the fundamentals of ${chosenFocus}: in simple terms, why does it matter in this role and how have you applied it?`,
+      Intermediate: `Welcome to PrepPulse, ${firstName}! Let's begin your ${params.jobProfile.title} mock interview. ${resumeHook} Let's start with ${chosenFocus} through ${chosenAngle}: can you walk me through a real example from your work and the tradeoffs you weighed?`,
+      Professional: `Welcome to PrepPulse, ${firstName}! Let's begin your ${params.jobProfile.title} interview. ${resumeHook} Let's dive into ${chosenFocus} around ${chosenAngle}: how would you lead this under tight constraints and measure success?`,
+      Expert: `Welcome to PrepPulse, ${firstName}! Let's jump straight into ${chosenFocus} around ${chosenAngle}: walk me through how you'd drive organization-wide strategy and handle complex high-stakes risks.`,
     };
 
     return {
@@ -240,6 +310,9 @@ Return JSON: { "question": string, "topic": string }`;
     nextTopic?: string;
   }> {
     const isFinalQuestion = params.questionNumber >= params.totalQuestions;
+    const isTech = isTechCategory(params.jobProfile.category);
+    const angles = isTech ? TECH_INTERVIEW_ANGLES : GENERAL_INTERVIEW_ANGLES;
+    const guidanceMap = isTech ? TECH_DIFFICULTY_GUIDANCE : GENERAL_DIFFICULTY_GUIDANCE;
     const focusAreas = params.jobProfile.focusAreas;
     const coveredTopics = new Set(
       params.history
@@ -253,8 +326,7 @@ Return JSON: { "question": string, "topic": string }`;
     const nextFocus =
       candidateTopics[Math.floor(Math.random() * Math.max(candidateTopics.length, 1))] ||
       'Problem Solving';
-    const nextAngle =
-      INTERVIEW_ANGLES[Math.floor(Math.random() * INTERVIEW_ANGLES.length)];
+    const nextAngle = angles[Math.floor(Math.random() * angles.length)];
 
     if (this.geminiClient) {
       try {
@@ -273,8 +345,8 @@ Return JSON: { "question": string, "topic": string }`;
           ? `Voice delivery metrics: ${params.deliveryMetrics.wpm ?? 'n/a'} WPM, vocal energy ${params.deliveryMetrics.energyScore ?? 'n/a'}/100, fluency ${params.deliveryMetrics.fluencyScore ?? 'n/a'}/100, hedging phrases ${params.deliveryMetrics.hedgingCount ?? 0}.`
           : 'Candidate answered via text or without mic prosody metrics.';
 
-        const evalPrompt = `You are a senior interviewer for "${params.jobProfile.title}" (${params.jobProfile.level}).
-Current question difficulty: "${params.currentDifficulty}" (${DIFFICULTY_GUIDANCE[params.currentDifficulty]}).
+        const evalPrompt = `You are a senior ${isTech ? 'technical interviewer' : params.jobProfile.category + ' hiring manager'} for "${params.jobProfile.title}" (${params.jobProfile.level}).
+Current question difficulty: "${params.currentDifficulty}" (${guidanceMap[params.currentDifficulty]}).
 ${metricsContext}
 Transcript so far:
 ${transcript}
@@ -284,7 +356,7 @@ Candidate's latest answer to Question ${params.questionNumber} of ${params.total
 ${params.screenSnapshotBase64 ? 'A live screenshot of the candidate’s shared screen is attached.' : ''}
 
 Evaluate:
-1. "answerScore" (0-100) for technical accuracy and completeness relative to "${params.currentDifficulty}" expectations.
+1. "answerScore" (0-100) for domain accuracy, depth, and completeness relative to "${params.currentDifficulty}" expectations.
 2. "linguisticConfidence" (0-100) reflecting how certain, structured, and decisive the answer is (lower if hesitant/vague/guessing).
 3. "evaluationNote" (1 concise coaching sentence).
 Return JSON: { "answerScore": number, "linguisticConfidence": number, "evaluationNote": string }`;
@@ -347,10 +419,10 @@ Return JSON: { "answerScore": number, "linguisticConfidence": number, "evaluatio
                 ? `The candidate seemed unsure or struggled, so gently step to ${progression.nextDifficulty} difficulty with a supportive, clearer guiding question.`
                 : `Keep difficulty at ${progression.nextDifficulty}.`;
 
-          const nextPrompt = `You are a senior interviewer for "${params.jobProfile.title}".
+          const nextPrompt = `You are a senior ${isTech ? 'technical interviewer' : params.jobProfile.category + ' hiring manager'} for "${params.jobProfile.title}".
 Candidate: ${params.candidateName}.
 ${transitionHint}
-Target difficulty for Question ${params.questionNumber + 1} of ${params.totalQuestions}: "${progression.nextDifficulty}" — ${DIFFICULTY_GUIDANCE[progression.nextDifficulty]}
+Target difficulty for Question ${params.questionNumber + 1} of ${params.totalQuestions}: "${progression.nextDifficulty}" — ${guidanceMap[progression.nextDifficulty]}
 Focus topic: "${nextFocus}" via ${nextAngle}.
 ${avoidBlock}
 
@@ -390,6 +462,7 @@ Return JSON: { "nextQuestion": string, "nextTopic": string }`;
                 nextFocus,
                 params.jobProfile.title,
                 params.screenShareEnabled,
+                isTech,
               ),
             nextTopic: parsedNext?.nextTopic || nextFocus,
           };
@@ -512,7 +585,7 @@ Return strict JSON:
       .slice(0, 4);
 
     return {
-      skills: skills.length ? skills : ['Problem Solving', 'Software Engineering', 'Communication'],
+      skills: skills.length ? skills : ['Problem Solving', 'Domain Execution', 'Communication'],
       experienceLevel,
       highlights: highlights.length
         ? highlights
@@ -535,16 +608,17 @@ Return strict JSON:
     isFinalQuestion: boolean,
   ) {
     const words = params.answer.trim().split(/\s+/).filter(Boolean).length;
-    const hasTechnicalTerms = /(api|database|cache|index|async|scale|test|latency|component|state|docker|auth|tradeoff|metric|complexity|design|partition|queue|shard|consistency)/i.test(
+    const isTech = isTechCategory(params.jobProfile.category);
+    const hasDomainTerms = /(api|database|cache|index|async|scale|test|latency|component|state|docker|auth|tradeoff|metric|complexity|design|partition|queue|shard|consistency|revenue|roi|kpi|budget|forecast|valuation|stakeholder|pipeline|conversion|campaign|compliance|workflow|risk|margin|strategy)/i.test(
       params.answer,
     );
     const answerScore = Math.min(
       95,
-      46 + Math.min(30, Math.floor(words / 2)) + (hasTechnicalTerms ? 15 : 0),
+      46 + Math.min(30, Math.floor(words / 2)) + (hasDomainTerms ? 15 : 0),
     );
     const linguisticConfidence = Math.min(
       94,
-      50 + Math.min(28, Math.floor(words / 2.2)) + (hasTechnicalTerms ? 10 : 0),
+      50 + Math.min(28, Math.floor(words / 2.2)) + (hasDomainTerms ? 10 : 0),
     );
     const confidenceScore = this.blendConfidence(
       linguisticConfidence,
@@ -559,10 +633,10 @@ Return strict JSON:
 
     const evaluationNote =
       words < 15
-        ? 'Answer was quite brief; elaborate with concrete architecture details and measurable outcomes.'
-        : hasTechnicalTerms
+        ? 'Answer was quite brief; elaborate with concrete examples and measurable outcomes.'
+        : hasDomainTerms
           ? `Clear ${params.currentDifficulty}-level explanation (${confidenceScore}% confidence) covering relevant tradeoffs.`
-          : 'Good structure; adding concrete metrics and edge-case handling would strengthen the answer.';
+          : 'Good structure; adding concrete metrics and real-world impact would strengthen the answer.';
 
     if (isFinalQuestion) {
       return {
@@ -588,6 +662,7 @@ Return strict JSON:
         nextFocus,
         params.jobProfile.title,
         params.screenShareEnabled,
+        isTech,
       );
 
     return {
@@ -606,10 +681,23 @@ Return strict JSON:
     focus: string,
     roleTitle: string,
     screenShareEnabled: boolean,
+    isTech = true,
   ): string {
     const screenHint = screenShareEnabled
       ? ' (feel free to use your shared screen to illustrate)'
       : '';
+    if (!isTech) {
+      switch (difficulty) {
+        case 'Beginner':
+          return `Focusing on ${focus} for ${roleTitle}${screenHint}: can you walk me through the core concepts and a straightforward example from your experience?`;
+        case 'Intermediate':
+          return `Moving to ${focus}${screenHint}: tell me about a project or initiative you led, the key metrics you tracked, and how you handled obstacles.`;
+        case 'Professional':
+          return `At a ${difficulty} level on ${focus}${screenHint}: suppose targets slip or stakeholders disagree on priorities—how do you diagnose the root cause and realign execution?`;
+        case 'Expert':
+          return `Let's push into ${difficulty} territory on ${focus}${screenHint}: how would you design a cross-functional strategy across competing budgets, compliance risks, and executive goals?`;
+      }
+    }
     switch (difficulty) {
       case 'Beginner':
         return `Focusing on ${focus} for ${roleTitle}${screenHint}: can you explain the core building blocks in plain terms and give a simple example of when you'd use it?`;
@@ -740,6 +828,14 @@ Return strict JSON:
       strengths,
       topicsToPrepare: prioritizedTopics.slice(0, 5),
     };
+  }
+
+  private ensurePrepPulseWelcome(question: string): string {
+    const trimmed = question.trim();
+    if (/welcome to preppulse/i.test(trimmed)) {
+      return trimmed;
+    }
+    return `Welcome to PrepPulse! ${trimmed}`;
   }
 
   private clampScore(value: number): number {

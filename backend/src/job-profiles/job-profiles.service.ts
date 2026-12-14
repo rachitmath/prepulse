@@ -133,6 +133,134 @@ const DEFAULT_JOB_PROFILES: Array<Omit<JobProfile, 'id' | 'createdAt'>> = [
     ],
     isDefault: true,
   },
+  {
+    slug: 'financial-analyst-fpa',
+    title: 'Financial Analyst (FP&A & Valuation)',
+    category: 'Finance',
+    level: 'Mid-Level / Senior',
+    description:
+      'Financial modeling, budgeting & forecasting, variance analysis, DCF valuation, and executive reporting.',
+    focusAreas: [
+      '3-Statement Financial Modeling',
+      'Variance & KPI Analysis',
+      'Budgeting & Cash Flow Forecasting',
+      'Valuation & Capital Allocation',
+      'Executive Stakeholder Reporting',
+    ],
+    isDefault: true,
+  },
+  {
+    slug: 'digital-marketing-growth',
+    title: 'Digital Marketing & Growth Manager',
+    category: 'Marketing',
+    level: 'Mid-Level / Senior',
+    description:
+      'Full-funnel acquisition, CAC/LTV optimization, SEO/SEM campaigns, attribution, and brand positioning.',
+    focusAreas: [
+      'Paid Acquisition & ROAS Optimization',
+      'SEO & Content Funnel Strategy',
+      'Conversion Rate & Retention Experiments',
+      'Marketing Attribution & Analytics',
+      'Go-to-Market Campaign Launches',
+    ],
+    isDefault: true,
+  },
+  {
+    slug: 'b2b-sales-account-executive',
+    title: 'B2B Sales & Account Executive',
+    category: 'Sales',
+    level: 'Mid-Level / Senior',
+    description:
+      'Enterprise discovery, consultative selling, objection handling, pipeline forecasting, and deal closing.',
+    focusAreas: [
+      'Discovery & Pain Qualification (MEDDIC)',
+      'Value Selling & ROI Framing',
+      'Objection Handling & Negotiation',
+      'Pipeline & Quota Forecasting',
+      'Multi-Stakeholder Deal Strategy',
+    ],
+    isDefault: true,
+  },
+  {
+    slug: 'hr-talent-acquisition',
+    title: 'HR & Talent Acquisition Partner',
+    category: 'Human Resources',
+    level: 'Mid-Level',
+    description:
+      'Structured hiring, employee relations, performance management, compensation calibration, and culture.',
+    focusAreas: [
+      'Full-Cycle Talent Sourcing & Assessment',
+      'Conflict Resolution & Employee Relations',
+      'Performance & Compensation Frameworks',
+      'Stakeholder Partnering with Hiring Managers',
+      'Retention & Organizational Design',
+    ],
+    isDefault: true,
+  },
+  {
+    slug: 'ui-ux-product-designer',
+    title: 'UI/UX Product Designer',
+    category: 'Design',
+    level: 'Mid-Level / Senior',
+    description:
+      'User research, information architecture, interaction flows, design systems, and usability validation.',
+    focusAreas: [
+      'User Research & Problem Framing',
+      'Interaction & End-to-End Flow Design',
+      'Design Systems & Accessibility',
+      'Usability Testing & Iteration',
+      'Cross-Functional PM/Eng Collaboration',
+    ],
+    isDefault: true,
+  },
+  {
+    slug: 'management-consultant-ba',
+    title: 'Management Consultant & Business Analyst',
+    category: 'Business & Consulting',
+    level: 'Mid-Level / Senior',
+    description:
+      'Structured case interviews, market sizing, root-cause diagnostics, process optimization, and client persuasion.',
+    focusAreas: [
+      'Structured Case & Root-Cause Framing',
+      'Market Sizing & Quantitative Estimation',
+      'Process & Operational Efficiency',
+      'Executive Recommendations & Storytelling',
+      'Change Management & Risk Mitigation',
+    ],
+    isDefault: true,
+  },
+  {
+    slug: 'operations-supply-chain',
+    title: 'Operations & Supply Chain Manager',
+    category: 'Operations',
+    level: 'Senior',
+    description:
+      'Demand planning, vendor SLA management, inventory optimization, Lean/Six Sigma, and cost reduction.',
+    focusAreas: [
+      'Inventory & Demand Forecasting',
+      'Vendor Negotiation & SLA Governance',
+      'Process Bottlenecks & Lean Six Sigma',
+      'Logistics & Cost Optimization',
+      'Operational Risk & Contingency Planning',
+    ],
+    isDefault: true,
+  },
+  {
+    slug: 'healthcare-clinical-coordinator',
+    title: 'Healthcare Operations & Clinical Coordinator',
+    category: 'Healthcare',
+    level: 'Mid-Level',
+    description:
+      'Patient care workflows, regulatory compliance, scheduling efficiency, quality metrics, and multidisciplinary coordination.',
+    focusAreas: [
+      'Patient Flow & Care Coordination',
+      'Compliance & Safety Protocols (HIPAA)',
+      'Clinical Quality & Outcome Metrics',
+      'Crisis Response & Prioritization',
+      'Cross-Team Communication',
+    ],
+    isDefault: true,
+  },
 ];
 
 @Injectable()

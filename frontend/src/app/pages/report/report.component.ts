@@ -70,7 +70,7 @@ import { InterviewSession } from '../../core/models/api.models';
             <div class="bars-grid">
               <div class="bar-item">
                 <div class="bar-head">
-                  <span>Technical Depth</span>
+                  <span>{{ domainDepthLabel() }}</span>
                   <strong>{{ cats.technicalDepth }}%</strong>
                 </div>
                 <div class="bar-track">
@@ -511,6 +511,24 @@ export class ReportComponent implements OnInit {
     if (score >= 80) return 'Interview Ready';
     if (score >= 65) return 'Strong Contender';
     return 'Needs Focused Prep';
+  });
+
+  readonly domainDepthLabel = computed(() => {
+    const cat = this.session()?.jobProfile?.category?.toLowerCase() || '';
+    const techCats = new Set([
+      'engineering',
+      'backend',
+      'frontend',
+      'architecture',
+      'ai & ml',
+      'infrastructure',
+      'data',
+      'it',
+      'software',
+      'devops',
+      'cybersecurity',
+    ]);
+    return techCats.has(cat) ? 'Technical Depth' : 'Domain Expertise';
   });
 
   ngOnInit() {

@@ -50,6 +50,7 @@ describe('AiService (Mock Fallback Mode)', () => {
       totalQuestions: 5,
     });
 
+    expect(opening.question).toContain('Welcome to PrepPulse');
     expect(opening.question).toContain('Alex');
     expect(opening.topic).toBeTruthy();
     expect(opening.difficulty).toBe('Beginner');
@@ -121,5 +122,36 @@ describe('AiService (Mock Fallback Mode)', () => {
     expect(report.overallScore).toBeGreaterThan(0);
     expect(report.overallScore).toBeLessThanOrEqual(100);
     expect(report.topicsToPrepare.length).toBeGreaterThan(0);
+  });
+
+  it('adapts questioning and skill parsing for non-IT domains like Finance', async () => {
+    const financeProfile: JobProfile = {
+      id: 'profile-fin',
+      slug: 'financial-analyst-fpa',
+      title: 'Financial Analyst (FP&A & Valuation)',
+      category: 'Finance',
+      level: 'Mid-Level / Senior',
+      description: 'FP&A and valuation role',
+      focusAreas: ['3-Statement Financial Modeling', 'Budgeting & Cash Flow Forecasting'],
+      isDefault: true,
+      createdAt: new Date(),
+    };
+
+    const summary = await service.analyzeResume(
+      'Senior FP&A Analyst with 5 years of Financial Modeling, Excel, Budgeting, and Forecasting experience.',
+    );
+    expect(summary.skills).toEqual(
+      expect.arrayContaining(['Financial Modeling', 'Excel', 'Budgeting', 'Forecasting']),
+    );
+
+    const opening = await service.generateOpeningQuestion({
+      candidateName: 'Priya',
+      jobProfile: financeProfile,
+      resumeSummary: summary,
+      startingDifficulty: 'Intermediate',
+      totalQuestions: 5,
+    });
+    expect(opening.question).toContain('Priya');
+    expect(opening.question).not.toContain('distributed systems');
   });
 });
