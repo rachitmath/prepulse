@@ -3,8 +3,33 @@ import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI } from '@google/genai';
 import { ParsedResumeSummary } from '../entities/resume.entity.js';
 import { JobProfile } from '../entities/job-profile.entity.js';
-import { CategoryScores, StudyTopic } from '../entities/interview-session.entity.js';
-import { InterviewMessage } from '../entities/interview-message.entity.js';
+import {
+  CategoryScores,
+  type DifficultyLevel,
+  StudyTopic,
+} from '../entities/interview-session.entity.js';
+import {
+  type DeliveryMetrics,
+  InterviewMessage,
+} from '../entities/interview-message.entity.js';
+
+const DIFFICULTY_LADDER: DifficultyLevel[] = [
+  'Beginner',
+  'Intermediate',
+  'Professional',
+  'Expert',
+];
+
+const DIFFICULTY_GUIDANCE: Record<DifficultyLevel, string> = {
+  Beginner:
+    'Foundational level: ask clear, approachable questions focusing on core concepts and basic practical usage without intimidating edge cases.',
+  Intermediate:
+    'Intermediate level: ask practical implementation questions, debugging scenarios, and everyday engineering tradeoffs.',
+  Professional:
+    'Professional/Senior level: probe production reliability, scalability, performance bottlenecks, and nuanced architectural tradeoffs.',
+  Expert:
+    'Staff/Expert level: challenge the candidate with high-scale distributed systems design, failure-mode resilience, and deep internals.',
+};
 
 const KNOWN_SKILLS = [
   'TypeScript',
@@ -37,6 +62,15 @@ const KNOWN_SKILLS = [
   'Machine Learning',
   'PyTorch',
   'SQL',
+];
+
+const INTERVIEW_ANGLES = [
+  'a real-world production debugging scenario',
+  'an architecture and engineering tradeoff discussion',
+  'a performance bottleneck and scaling challenge',
+  'a deep dive into a specific project or skill from their resume',
+  'a security, reliability, and edge-case failure scenario',
+  'a code quality, testing, and refactoring scenario',
 ];
 
 @Injectable()
@@ -102,33 +136,61 @@ ${text.slice(0, 12000)}`;
     resumeSummary?: ParsedResumeSummary | null;
     resumeText?: string | null;
     totalQuestions: number;
-  }): Promise<{ question: string; topic: string }> {
+    startingDifficulty?: DifficultyLevel;
+    previousQuestions?: string[];
+    previousTopics?: string[];
+  }): Promise<{ question: string; topic: string; difficulty: DifficultyLevel }> {
     const firstName = params.candidateName.split(' ')[0] || 'there';
+    const difficulty: DifficultyLevel = params.startingDifficulty || 'Intermediate';
     const skillsList = params.resumeSummary?.skills?.length
       ? params.resumeSummary.skills.join(', ')
       : 'general software engineering';
 
+    const focusAreas = params.jobProfile.focusAreas.length
+      ? params.jobProfile.focusAreas
+      : ['Core Architecture'];
+    const recentTopicSet = new Set((params.previousTopics || []).slice(0, 2));
+    const freshTopics = focusAreas.filter((f) => !recentTopicSet.has(f));
+    const topicPool = freshTopics.length ? freshTopics : focusAreas;
+    const chosenFocus = topicPool[Math.floor(Math.random() * topicPool.length)];
+    const chosenAngle =
+      INTERVIEW_ANGLES[Math.floor(Math.random() * INTERVIEW_ANGLES.length)];
+
+    const avoidBlock = params.previousQuestions?.length
+      ? `\nDo NOT repeat or closely paraphrase any of these questions already asked to this candidate in prior sessions:\n${params.previousQuestions
+          .slice(0, 12)
+          .map((q) => `- ${q}`)
+          .join('\n')}`
+      : '';
+
     if (this.geminiClient) {
       try {
         const prompt = `You are a friendly, sharp senior technical interviewer conducting a live video & screen-share interview with ${params.candidateName} for the "${params.jobProfile.title}" (${params.jobProfile.level}) role.
-Role focus areas: ${params.jobProfile.focusAreas.join(', ')}.
+Candidate selected starting difficulty: "${difficulty}" — ${DIFFICULTY_GUIDANCE[difficulty]}
+All role focus areas: ${focusAreas.join(', ')}.
+For THIS Question 1, start specifically with "${chosenFocus}" framed around ${chosenAngle} at the "${difficulty}" level.
 Candidate resume skills: ${skillsList}.
 Resume excerpt:
 ${(params.resumeText || 'No resume uploaded').slice(0, 4000)}
+${avoidBlock}
 
-Generate a concise, natural spoken opening greeting and Question 1 of ${params.totalQuestions}. Keep it conversational (2-4 sentences) so it sounds great read aloud via text-to-speech.
+Generate a concise, natural spoken opening greeting and a fresh, distinct Question 1 of ${params.totalQuestions} tailored to "${difficulty}" difficulty. Keep it conversational (2-4 sentences) so it sounds great read aloud.
 Return JSON: { "question": string, "topic": string }`;
 
         const res = await this.geminiClient.models.generateContent({
           model: this.geminiModel,
           contents: prompt,
-          config: { responseMimeType: 'application/json' },
+          config: {
+            responseMimeType: 'application/json',
+            temperature: 0.9,
+          },
         });
         const parsed = this.safeJsonParse<{ question?: string; topic?: string }>(res.text ?? '');
         if (parsed?.question) {
           return {
             question: parsed.question,
-            topic: parsed.topic || params.jobProfile.focusAreas[0] || 'Background & Architecture',
+            topic: parsed.topic || chosenFocus,
+            difficulty,
           };
         }
       } catch (err) {
@@ -136,14 +198,21 @@ Return JSON: { "question": string, "topic": string }`;
       }
     }
 
-    const focus = params.jobProfile.focusAreas[0] || 'core architecture';
     const resumeHook = params.resumeSummary?.skills?.length
       ? `I noticed ${params.resumeSummary.skills.slice(0, 3).join(', ')} on your resume.`
       : `I'm excited to learn about your background.`;
 
+    const questionByDifficulty: Record<DifficultyLevel, string> = {
+      Beginner: `Hi ${firstName}, welcome to your ${params.jobProfile.title} practice interview! ${resumeHook} Let's start comfortably with the fundamentals of ${chosenFocus}: in simple terms, what problem does it solve and how have you used it in a project?`,
+      Intermediate: `Hi ${firstName}, welcome to your ${params.jobProfile.title} mock interview! ${resumeHook} Let's start with ${chosenFocus} through ${chosenAngle}: can you walk me through a practical implementation you worked on and the tradeoffs you made?`,
+      Professional: `Hi ${firstName}, welcome to your ${params.jobProfile.title} interview! ${resumeHook} Let's dive into ${chosenFocus} around ${chosenAngle}: how would you design this for high reliability and performance under real production load?`,
+      Expert: `Hi ${firstName}, welcome! Let's jump straight into ${chosenFocus} around ${chosenAngle}: walk me through how you'd architect a fault-tolerant, globally scaled solution and handle subtle failure modes.`,
+    };
+
     return {
-      topic: focus,
-      question: `Hi ${firstName}, welcome to your ${params.jobProfile.title} mock interview! ${resumeHook} To kick things off, can you walk me through one challenging project you built recently, your specific architectural decisions around ${focus}, and what you would improve if you rebuilt it today?`,
+      topic: chosenFocus,
+      difficulty,
+      question: questionByDifficulty[difficulty],
     };
   }
 
@@ -155,18 +224,37 @@ Return JSON: { "question": string, "topic": string }`;
     answer: string;
     questionNumber: number;
     totalQuestions: number;
+    currentDifficulty: DifficultyLevel;
+    deliveryMetrics?: Partial<DeliveryMetrics>;
     screenSnapshotBase64?: string;
     cameraEnabled: boolean;
     screenShareEnabled: boolean;
+    previousQuestions?: string[];
   }): Promise<{
     answerScore: number;
+    confidenceScore: number;
     evaluationNote: string;
+    nextDifficulty: DifficultyLevel;
+    difficultyDirection: 'up' | 'down' | 'same';
     nextQuestion?: string;
     nextTopic?: string;
   }> {
     const isFinalQuestion = params.questionNumber >= params.totalQuestions;
     const focusAreas = params.jobProfile.focusAreas;
-    const nextFocus = focusAreas[params.questionNumber % Math.max(focusAreas.length, 1)] || 'Problem Solving';
+    const coveredTopics = new Set(
+      params.history
+        .map((m) => m.questionTopic?.toLowerCase())
+        .filter((t): t is string => Boolean(t)),
+    );
+    const uncovered = focusAreas.filter(
+      (area) => !coveredTopics.has(area.toLowerCase()),
+    );
+    const candidateTopics = uncovered.length ? uncovered : focusAreas;
+    const nextFocus =
+      candidateTopics[Math.floor(Math.random() * Math.max(candidateTopics.length, 1))] ||
+      'Problem Solving';
+    const nextAngle =
+      INTERVIEW_ANGLES[Math.floor(Math.random() * INTERVIEW_ANGLES.length)];
 
     if (this.geminiClient) {
       try {
@@ -174,32 +262,37 @@ Return JSON: { "question": string, "topic": string }`;
           .map((m) => `${m.role === 'ai' ? 'Interviewer' : 'Candidate'}: ${m.content}`)
           .join('\n');
 
-        const prompt = `You are a senior interviewer for "${params.jobProfile.title}" (${params.jobProfile.level}).
-Candidate: ${params.candidateName}
-Camera active: ${params.cameraEnabled}, Screen share active: ${params.screenShareEnabled}
-Focus areas: ${focusAreas.join(', ')}
-Current question ${params.questionNumber} of ${params.totalQuestions}.
+        const avoidBlock = params.previousQuestions?.length
+          ? `\nAvoid repeating these previously asked questions from earlier sessions:\n${params.previousQuestions
+              .slice(0, 10)
+              .map((q) => `- ${q}`)
+              .join('\n')}`
+          : '';
 
+        const metricsContext = params.deliveryMetrics
+          ? `Voice delivery metrics: ${params.deliveryMetrics.wpm ?? 'n/a'} WPM, vocal energy ${params.deliveryMetrics.energyScore ?? 'n/a'}/100, fluency ${params.deliveryMetrics.fluencyScore ?? 'n/a'}/100, hedging phrases ${params.deliveryMetrics.hedgingCount ?? 0}.`
+          : 'Candidate answered via text or without mic prosody metrics.';
+
+        const evalPrompt = `You are a senior interviewer for "${params.jobProfile.title}" (${params.jobProfile.level}).
+Current question difficulty: "${params.currentDifficulty}" (${DIFFICULTY_GUIDANCE[params.currentDifficulty]}).
+${metricsContext}
 Transcript so far:
 ${transcript}
 
-Candidate's latest answer:
+Candidate's latest answer to Question ${params.questionNumber} of ${params.totalQuestions}:
 "${params.answer}"
+${params.screenSnapshotBase64 ? 'A live screenshot of the candidate’s shared screen is attached.' : ''}
 
-${params.screenSnapshotBase64 ? 'A live screenshot of the candidate’s shared screen is attached. If relevant code, architecture, notes, or diagrams are visible, reference them naturally.' : ''}
+Evaluate:
+1. "answerScore" (0-100) for technical accuracy and completeness relative to "${params.currentDifficulty}" expectations.
+2. "linguisticConfidence" (0-100) reflecting how certain, structured, and decisive the answer is (lower if hesitant/vague/guessing).
+3. "evaluationNote" (1 concise coaching sentence).
+Return JSON: { "answerScore": number, "linguisticConfidence": number, "evaluationNote": string }`;
 
-Evaluate the latest answer honestly (0-100) and give a 1-sentence internal evaluationNote.
-${
-  isFinalQuestion
-    ? 'This was the final question, so omit nextQuestion or set it to null.'
-    : `Also generate Question ${params.questionNumber + 1} of ${params.totalQuestions}, focusing on "${nextFocus}" or probing deeper into what the candidate just said/showed. Keep spoken tone natural (2-3 sentences).`
-}
-Return JSON: { "answerScore": number, "evaluationNote": string, "nextQuestion": string | null, "nextTopic": string | null }`;
-
-        const contents: any[] = [{ text: prompt }];
+        const evalContents: any[] = [{ text: evalPrompt }];
         if (params.screenSnapshotBase64) {
           const cleanBase64 = params.screenSnapshotBase64.replace(/^data:image\/\w+;base64,/, '');
-          contents.push({
+          evalContents.push({
             inlineData: {
               mimeType: 'image/jpeg',
               data: cleanBase64,
@@ -207,25 +300,98 @@ Return JSON: { "answerScore": number, "evaluationNote": string, "nextQuestion": 
           });
         }
 
-        const res = await this.geminiClient.models.generateContent({
+        const evalRes = await this.geminiClient.models.generateContent({
           model: this.geminiModel,
-          contents,
-          config: { responseMimeType: 'application/json' },
+          contents: evalContents,
+          config: {
+            responseMimeType: 'application/json',
+            temperature: 0.3,
+          },
         });
 
-        const parsed = this.safeJsonParse<{
+        const parsedEval = this.safeJsonParse<{
           answerScore?: number;
+          linguisticConfidence?: number;
           evaluationNote?: string;
-          nextQuestion?: string | null;
-          nextTopic?: string | null;
-        }>(res.text ?? '');
+        }>(evalRes.text ?? '');
 
-        if (typeof parsed?.answerScore === 'number') {
+        if (typeof parsedEval?.answerScore === 'number') {
+          const answerScore = this.clampScore(parsedEval.answerScore);
+          const confidenceScore = this.blendConfidence(
+            parsedEval.linguisticConfidence ?? answerScore,
+            params.answer,
+            params.deliveryMetrics,
+          );
+          const progression = this.computeNextDifficulty(
+            params.currentDifficulty,
+            answerScore,
+            confidenceScore,
+          );
+
+          if (isFinalQuestion) {
+            return {
+              answerScore,
+              confidenceScore,
+              evaluationNote:
+                parsedEval.evaluationNote ||
+                'Solid response with room for deeper examples.',
+              nextDifficulty: progression.nextDifficulty,
+              difficultyDirection: progression.direction,
+            };
+          }
+
+          const transitionHint =
+            progression.direction === 'up'
+              ? `The candidate answered strongly and confidently, so smoothly step UP difficulty from ${params.currentDifficulty} to ${progression.nextDifficulty}. Briefly acknowledge their strong answer before asking.`
+              : progression.direction === 'down'
+                ? `The candidate seemed unsure or struggled, so gently step to ${progression.nextDifficulty} difficulty with a supportive, clearer guiding question.`
+                : `Keep difficulty at ${progression.nextDifficulty}.`;
+
+          const nextPrompt = `You are a senior interviewer for "${params.jobProfile.title}".
+Candidate: ${params.candidateName}.
+${transitionHint}
+Target difficulty for Question ${params.questionNumber + 1} of ${params.totalQuestions}: "${progression.nextDifficulty}" — ${DIFFICULTY_GUIDANCE[progression.nextDifficulty]}
+Focus topic: "${nextFocus}" via ${nextAngle}.
+${avoidBlock}
+
+Transcript including their latest answer:
+${transcript}
+Candidate: ${params.answer}
+
+Generate the spoken Question ${params.questionNumber + 1} in 2-3 conversational sentences calibrated to "${progression.nextDifficulty}".
+Return JSON: { "nextQuestion": string, "nextTopic": string }`;
+
+          const nextRes = await this.geminiClient.models.generateContent({
+            model: this.geminiModel,
+            contents: nextPrompt,
+            config: {
+              responseMimeType: 'application/json',
+              temperature: 0.85,
+            },
+          });
+
+          const parsedNext = this.safeJsonParse<{
+            nextQuestion?: string;
+            nextTopic?: string;
+          }>(nextRes.text ?? '');
+
           return {
-            answerScore: this.clampScore(parsed.answerScore),
-            evaluationNote: parsed.evaluationNote || 'Solid response with room for deeper examples.',
-            nextQuestion: isFinalQuestion ? undefined : parsed.nextQuestion || undefined,
-            nextTopic: isFinalQuestion ? undefined : parsed.nextTopic || nextFocus,
+            answerScore,
+            confidenceScore,
+            evaluationNote:
+              parsedEval.evaluationNote ||
+              'Solid response with room for deeper examples.',
+            nextDifficulty: progression.nextDifficulty,
+            difficultyDirection: progression.direction,
+            nextQuestion:
+              parsedNext?.nextQuestion ||
+              this.buildAdaptiveMockQuestion(
+                progression.nextDifficulty,
+                nextFocus,
+                params.jobProfile.title,
+                params.screenShareEnabled,
+              ),
+            nextTopic: parsedNext?.nextTopic || nextFocus,
           };
         }
       } catch (err) {
@@ -361,47 +527,134 @@ Return strict JSON:
       answer: string;
       questionNumber: number;
       totalQuestions: number;
+      currentDifficulty: DifficultyLevel;
+      deliveryMetrics?: Partial<DeliveryMetrics>;
       screenShareEnabled: boolean;
     },
     nextFocus: string,
     isFinalQuestion: boolean,
   ) {
     const words = params.answer.trim().split(/\s+/).filter(Boolean).length;
-    const hasTechnicalTerms = /(api|database|cache|index|async|scale|test|latency|component|state|docker|auth|tradeoff|metric|complexity|design)/i.test(
+    const hasTechnicalTerms = /(api|database|cache|index|async|scale|test|latency|component|state|docker|auth|tradeoff|metric|complexity|design|partition|queue|shard|consistency)/i.test(
       params.answer,
     );
-    const baseScore = Math.min(92, 48 + Math.min(28, Math.floor(words / 2.5)) + (hasTechnicalTerms ? 12 : 0));
+    const answerScore = Math.min(
+      95,
+      46 + Math.min(30, Math.floor(words / 2)) + (hasTechnicalTerms ? 15 : 0),
+    );
+    const linguisticConfidence = Math.min(
+      94,
+      50 + Math.min(28, Math.floor(words / 2.2)) + (hasTechnicalTerms ? 10 : 0),
+    );
+    const confidenceScore = this.blendConfidence(
+      linguisticConfidence,
+      params.answer,
+      params.deliveryMetrics,
+    );
+    const progression = this.computeNextDifficulty(
+      params.currentDifficulty,
+      answerScore,
+      confidenceScore,
+    );
+
     const evaluationNote =
       words < 15
         ? 'Answer was quite brief; elaborate with concrete architecture details and measurable outcomes.'
         : hasTechnicalTerms
-          ? 'Clear explanation covering relevant technical concepts and practical tradeoffs.'
+          ? `Clear ${params.currentDifficulty}-level explanation (${confidenceScore}% confidence) covering relevant tradeoffs.`
           : 'Good structure; adding concrete metrics and edge-case handling would strengthen the answer.';
 
     if (isFinalQuestion) {
       return {
-        answerScore: baseScore,
+        answerScore,
+        confidenceScore,
         evaluationNote,
+        nextDifficulty: progression.nextDifficulty,
+        difficultyDirection: progression.direction,
       };
     }
 
-    const mockQuestionsByStep: Record<number, string> = {
-      1: `Thanks for sharing that. Looking at ${nextFocus} for a ${params.jobProfile.title} role${params.screenShareEnabled ? ' — feel free to pull up any code or diagram on your shared screen as you explain' : ''}: how do you handle failure modes, edge cases, and performance bottlenecks when traffic spikes 10x?`,
-      2: `That makes sense. Next, let's dive into ${nextFocus}: suppose you notice intermittent latency or subtle state bugs in production. Walk me through your step-by-step debugging and observability strategy.`,
-      3: `Good point. Thinking about ${nextFocus} and team collaboration: tell me about a time you disagreed with a technical approach or had to refactor legacy code under a tight deadline. How did you validate the change safely?`,
-      4: `For our final area on ${nextFocus}: if you had to design a scalable, secure version of an AI interview platform from scratch—covering video/screen capture, low-latency APIs, and PostgreSQL storage—what key tradeoffs would you make?`,
-    };
+    const prefix =
+      progression.direction === 'up'
+        ? `Strong and confident answer — let's step up to ${progression.nextDifficulty} level. `
+        : progression.direction === 'down'
+          ? `No worries at all — let's explore this at a ${progression.nextDifficulty} level first. `
+          : '';
 
     const nextQuestion =
-      mockQuestionsByStep[params.questionNumber] ||
-      `Great, let's explore ${nextFocus} next. Can you give a specific example from your experience where you applied ${nextFocus} to solve a complex problem?`;
+      prefix +
+      this.buildAdaptiveMockQuestion(
+        progression.nextDifficulty,
+        nextFocus,
+        params.jobProfile.title,
+        params.screenShareEnabled,
+      );
 
     return {
-      answerScore: baseScore,
+      answerScore,
+      confidenceScore,
       evaluationNote,
+      nextDifficulty: progression.nextDifficulty,
+      difficultyDirection: progression.direction,
       nextQuestion,
       nextTopic: nextFocus,
     };
+  }
+
+  private buildAdaptiveMockQuestion(
+    difficulty: DifficultyLevel,
+    focus: string,
+    roleTitle: string,
+    screenShareEnabled: boolean,
+  ): string {
+    const screenHint = screenShareEnabled
+      ? ' (feel free to use your shared screen to illustrate)'
+      : '';
+    switch (difficulty) {
+      case 'Beginner':
+        return `Focusing on ${focus} for ${roleTitle}${screenHint}: can you explain the core building blocks in plain terms and give a simple example of when you'd use it?`;
+      case 'Intermediate':
+        return `Moving to ${focus}${screenHint}: walk me through how you would structure this in production, including error handling and a common pitfall you've seen.`;
+      case 'Professional':
+        return `At a ${difficulty} level on ${focus}${screenHint}: suppose traffic spikes 10x and latency degrades—how would you isolate the bottleneck and weigh caching or scaling tradeoffs?`;
+      case 'Expert':
+        return `Let's push into ${difficulty} territory on ${focus}${screenHint}: how would you design this across multi-region failure domains with strict consistency and backpressure guarantees?`;
+    }
+  }
+
+  private blendConfidence(
+    linguisticConfidence: number,
+    answerText: string,
+    deliveryMetrics?: Partial<DeliveryMetrics>,
+  ): number {
+    const hedges = (
+      answerText.match(
+        /\b(maybe|i think|not sure|probably|kind of|sort of|i guess|don't know|umm+|uh+)\b/gi,
+      ) || []
+    ).length;
+    const adjustedLinguistic = this.clampScore(linguisticConfidence - hedges * 4);
+
+    if (typeof deliveryMetrics?.acousticConfidence === 'number') {
+      return this.clampScore(
+        adjustedLinguistic * 0.6 + deliveryMetrics.acousticConfidence * 0.4,
+      );
+    }
+    return adjustedLinguistic;
+  }
+
+  private computeNextDifficulty(
+    current: DifficultyLevel,
+    answerScore: number,
+    confidenceScore: number,
+  ): { nextDifficulty: DifficultyLevel; direction: 'up' | 'down' | 'same' } {
+    const idx = Math.max(0, DIFFICULTY_LADDER.indexOf(current));
+    if (answerScore >= 76 && confidenceScore >= 68 && idx < DIFFICULTY_LADDER.length - 1) {
+      return { nextDifficulty: DIFFICULTY_LADDER[idx + 1], direction: 'up' };
+    }
+    if (answerScore < 48 && confidenceScore < 52 && idx > 0) {
+      return { nextDifficulty: DIFFICULTY_LADDER[idx - 1], direction: 'down' };
+    }
+    return { nextDifficulty: current, direction: 'same' };
   }
 
   private mockFinalReport(params: {

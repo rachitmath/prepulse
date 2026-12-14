@@ -1,11 +1,14 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import {
+  DeliveryMetrics,
+  DifficultyLevel,
   HealthResponse,
   InterviewMessage,
   InterviewSession,
   JobProfile,
   Resume,
+  StartingDifficultyLevel,
 } from '../models/api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -56,6 +59,7 @@ export class ApiService {
     jobProfileId: string;
     resumeId?: string;
     totalQuestions?: number;
+    startingDifficulty?: StartingDifficultyLevel;
   }) {
     return this.http.post<InterviewSession>('/api/interviews', payload);
   }
@@ -82,12 +86,19 @@ export class ApiService {
       cameraEnabled: boolean;
       screenShareEnabled: boolean;
       durationSeconds: number;
+      deliveryMetrics?: DeliveryMetrics;
     },
   ) {
     return this.http.post<{
       finished: boolean;
       aiMessage: InterviewMessage | null;
-      candidateFeedback: { answerScore: number; evaluationNote: string };
+      candidateFeedback: {
+        answerScore: number;
+        confidenceScore: number;
+        evaluationNote: string;
+        difficultyDirection: 'up' | 'down' | 'same';
+        nextDifficulty: DifficultyLevel;
+      };
       session: InterviewSession;
     }>(`/api/interviews/${id}/respond`, payload);
   }

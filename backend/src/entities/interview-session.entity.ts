@@ -14,6 +14,8 @@ import { JobProfile } from './job-profile.entity.js';
 import { InterviewMessage } from './interview-message.entity.js';
 
 export type InterviewStatus = 'created' | 'in_progress' | 'completed';
+export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional' | 'Expert';
+export type StartingDifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional';
 
 export interface CategoryScores {
   technicalDepth: number;
@@ -60,6 +62,15 @@ export class InterviewSession {
 
   @Column({ type: 'varchar', length: 20, default: 'mock' })
   aiProviderMode: 'gemini' | 'mock';
+
+  @Column({ type: 'varchar', length: 24, default: 'Intermediate' })
+  startingDifficulty: StartingDifficultyLevel;
+
+  @Column({ type: 'varchar', length: 24, default: 'Intermediate' })
+  currentDifficulty: DifficultyLevel;
+
+  @Column({ type: 'int', nullable: true })
+  averageConfidence?: number | null;
 
   @Column({ type: 'int', default: 0 })
   durationSeconds: number;

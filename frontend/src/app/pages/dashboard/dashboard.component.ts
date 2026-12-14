@@ -4,7 +4,12 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { NavbarComponent } from '../../shared/navbar/navbar.component';
 import { ApiService } from '../../core/services/api.service';
-import { InterviewSession, JobProfile, Resume } from '../../core/models/api.models';
+import {
+  InterviewSession,
+  JobProfile,
+  Resume,
+  StartingDifficultyLevel,
+} from '../../core/models/api.models';
 
 @Component({
   selector: 'app-dashboard',
@@ -265,10 +270,31 @@ import { InterviewSession, JobProfile, Resume } from '../../core/models/api.mode
               <strong>Resume:</strong>
               {{ selectedResume()?.fileName || 'No resume attached (optional)' }}
             </span>
+            <span>•</span>
+            <span>
+              <strong>Adaptive Mode:</strong>
+              Starts at {{ startingDifficulty() }} &amp; scales up with confidence
+            </span>
           </div>
         </div>
 
         <div class="launch-controls">
+          <div class="level-picker">
+            <span class="level-lbl">Expertise</span>
+            <div class="level-pills">
+              @for (lvl of difficultyOptions; track lvl) {
+                <button
+                  type="button"
+                  class="level-pill"
+                  [class.active]="startingDifficulty() === lvl"
+                  (click)="startingDifficulty.set(lvl)"
+                >
+                  {{ lvl }}
+                </button>
+              }
+            </div>
+          </div>
+
           <label class="q-select">
             <span>Questions</span>
             <select class="input-field select-compact" [(ngModel)]="questionCount">
@@ -314,6 +340,12 @@ import { InterviewSession, JobProfile, Resume } from '../../core/models/api.mode
                       • Resume: {{ session.resume.fileName }}
                     }
                     • {{ session.totalQuestions }} questions
+                    @if (session.startingDifficulty) {
+                      • Level: {{ session.startingDifficulty }}
+                      @if (session.currentDifficulty && session.currentDifficulty !== session.startingDifficulty) {
+                        → {{ session.currentDifficulty }}
+                      }
+                    }
                   </div>
                 </div>
 
@@ -677,6 +709,37 @@ import { InterviewSession, JobProfile, Resume } from '../../core/models/api.mode
         font-size: 0.84rem;
         color: var(--text-secondary);
       }
+      .level-picker {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .level-lbl {
+        font-size: 0.84rem;
+        color: var(--text-secondary);
+      }
+      .level-pills {
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 10px;
+        background: rgba(9, 13, 22, 0.85);
+        border: 1px solid var(--border-subtle);
+      }
+      .level-pill {
+        border: none;
+        background: transparent;
+        color: var(--text-secondary);
+        padding: 6px 10px;
+        border-radius: 7px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .level-pill.active {
+        background: var(--accent-primary);
+        color: #fff;
+      }
       .select-compact {
         width: auto;
         padding: 9px 12px;
@@ -776,6 +839,12 @@ export class DashboardComponent implements OnInit {
 
   readonly selectedResumeId = signal<string | null>(null);
   readonly selectedProfileId = signal<string | null>(null);
+  readonly startingDifficulty = signal<StartingDifficultyLevel>('Intermediate');
+  readonly difficultyOptions: StartingDifficultyLevel[] = [
+    'Beginner',
+    'Intermediate',
+    'Professional',
+  ];
   readonly selectedCategory = signal<string>('All');
   readonly resumeInputMode = signal<'file' | 'paste'>('file');
   readonly dragging = signal(false);
@@ -968,6 +1037,7 @@ export class DashboardComponent implements OnInit {
         jobProfileId: profileId,
         resumeId: this.selectedResumeId() ?? undefined,
         totalQuestions: this.questionCount,
+        startingDifficulty: this.startingDifficulty(),
       })
       .subscribe({
         next: (session) => {

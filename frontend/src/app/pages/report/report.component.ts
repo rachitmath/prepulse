@@ -41,6 +41,15 @@ import { InterviewSession } from '../../core/models/api.models';
             <div class="meta-badges">
               <span class="badge">{{ readinessLabel() }}</span>
               <span class="meta-pill">{{ sess.jobProfile.title }}</span>
+              <span class="meta-pill">
+                Level: {{ sess.startingDifficulty || 'Intermediate' }}
+                @if (sess.currentDifficulty && sess.currentDifficulty !== sess.startingDifficulty) {
+                  → {{ sess.currentDifficulty }}
+                }
+              </span>
+              @if (sess.averageConfidence !== null && sess.averageConfidence !== undefined) {
+                <span class="meta-pill">Confidence: {{ sess.averageConfidence }}%</span>
+              }
               <span class="meta-pill">Duration: {{ formatDuration(sess.durationSeconds) }}</span>
               @if (sess.completedAt) {
                 <span class="meta-pill">{{ sess.completedAt | date: 'medium' }}</span>
@@ -148,6 +157,23 @@ import { InterviewSession } from '../../core/models/api.models';
                 <strong>{{ sess.screenShareEnabled ? 'Enabled' : 'Off' }}</strong>
               </div>
               <div class="context-row">
+                <span>Difficulty Progression:</span>
+                <strong>
+                  {{ sess.startingDifficulty || 'Intermediate' }} →
+                  {{ sess.currentDifficulty || 'Intermediate' }}
+                </strong>
+              </div>
+              <div class="context-row">
+                <span>Average Confidence:</span>
+                <strong>
+                  {{
+                    sess.averageConfidence !== null && sess.averageConfidence !== undefined
+                      ? sess.averageConfidence + '%'
+                      : 'N/A'
+                  }}
+                </strong>
+              </div>
+              <div class="context-row">
                 <span>Resume Attached:</span>
                 <strong>{{ sess.resume?.fileName || 'None' }}</strong>
               </div>
@@ -167,9 +193,17 @@ import { InterviewSession } from '../../core/models/api.models';
                     @if (msg.questionTopic) {
                       • {{ msg.questionTopic }}
                     }
+                    @if (msg.questionDifficulty) {
+                      • {{ msg.questionDifficulty }}
+                    }
                   </span>
                   @if (msg.answerScore !== null && msg.answerScore !== undefined) {
-                    <span class="qa-score">{{ msg.answerScore }}/100</span>
+                    <span class="qa-score">
+                      {{ msg.answerScore }}/100
+                      @if (msg.confidenceScore !== null && msg.confidenceScore !== undefined) {
+                        • {{ msg.confidenceScore }}% confidence
+                      }
+                    </span>
                   }
                 </div>
                 <p class="qa-text">{{ msg.content }}</p>

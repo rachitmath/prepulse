@@ -14,10 +14,11 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import { SpeechService } from '../../core/services/speech.service';
+import { VoiceAnalyzerService } from '../../core/services/voice-analyzer.service';
 import { InterviewMessage, InterviewSession } from '../../core/models/api.models';
 
-const SILENCE_AUTO_SUBMIT_MS = 2600;
-const COUNTDOWN_SHOW_AFTER_MS = 650;
+const DEFAULT_SILENCE_AUTO_SUBMIT_MS = 6000;
+const COUNTDOWN_SHOW_AFTER_MS = 1800;
 
 @Component({
   selector: 'app-interview-room',
@@ -40,6 +41,10 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
               PrepPulse Meet • {{ sess.jobProfile.title }}
             </div>
           </header>
+
+          @if (levelBanner()) {
+            <div class="level-up-banner">{{ levelBanner() }}</div>
+          }
 
           @if (error()) {
             <div class="error-banner lobby-err">{{ error() }}</div>
@@ -129,7 +134,8 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
                 />
                 <span>
                   <strong>Hands-free Auto-Submit:</strong> Automatically sends your answer after a
-                  2.6s pause when you finish speaking.
+                  <strong>{{ silenceDelayMs() / 1000 }}s</strong> pause when you finish speaking
+                  (adjustable in-call).
                 </span>
               </label>
 
@@ -159,12 +165,33 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
             </div>
 
             <div class="call-meta-right">
+              <span class="level-chip" [class.upgraded]="levelBanner()">
+                Level: {{ sess.currentDifficulty }}
+              </span>
+              @if (lastConfidence() !== null) {
+                <span class="conf-chip">Confidence: {{ lastConfidence() }}%</span>
+              }
+              <select
+                class="voice-select"
+                [ngModel]="speech.voiceName()"
+                (ngModelChange)="speech.voiceName.set($event)"
+                title="AI Interviewer Voice"
+              >
+                <option value="en-US-AvaNeural">Ava (Neural US)</option>
+                <option value="en-US-AndrewNeural">Andrew (Neural US)</option>
+                <option value="en-US-EmmaNeural">Emma (Neural US)</option>
+                <option value="en-GB-SoniaNeural">Sonia (Neural UK)</option>
+              </select>
               <span class="timer-chip">{{ formattedTime() }}</span>
               <span class="mode-chip" [class.gemini]="sess.aiProviderMode === 'gemini'">
                 {{ sess.aiProviderMode === 'gemini' ? 'Gemini AI' : 'Demo AI' }}
               </span>
             </div>
           </header>
+
+          @if (levelBanner()) {
+            <div class="level-up-banner">{{ levelBanner() }}</div>
+          }
 
           @if (error()) {
             <div class="error-banner call-err">{{ error() }}</div>
@@ -293,6 +320,11 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
 
                       <div class="tile-name-pill">
                         <span>{{ auth.user()?.fullName || 'You' }} (Candidate)</span>
+                        @if (voiceAnalyzer.streamAttached() && speech.isListening()) {
+                          <span class="mic-meter" title="Live Mic Energy">
+                            <span class="mic-meter-fill" [style.width.%]="voiceAnalyzer.micLevel()"></span>
+                          </span>
+                        }
                         <span class="mic-mini">{{ speech.isListening() ? '🎙️' : '🔇' }}</span>
                       </div>
                     </div>
@@ -392,9 +424,19 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
                       [class.candidate]="msg.role === 'candidate'"
                     >
                       <div class="t-head">
-                        <span>{{ msg.role === 'ai' ? 'Ava (AI)' : 'You' }}</span>
+                        <span>
+                          {{ msg.role === 'ai' ? 'Ava (AI)' : 'You' }}
+                          @if (msg.questionDifficulty) {
+                            • {{ msg.questionDifficulty }}
+                          }
+                        </span>
                         @if (msg.answerScore !== null && msg.answerScore !== undefined) {
-                          <span class="t-score">{{ msg.answerScore }}/100</span>
+                          <span class="t-score">
+                            {{ msg.answerScore }}/100
+                            @if (msg.confidenceScore !== null && msg.confidenceScore !== undefined) {
+                              • {{ msg.confidenceScore }}% conf
+                            }
+                          </span>
                         }
                       </div>
                       <div class="t-body">{{ msg.content }}</div>
@@ -479,6 +521,20 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
                 <span class="dock-ico">⚡</span>
                 <span class="dock-lbl">{{ autoSubmitEnabled() ? 'Auto-Send' : 'Manual' }}</span>
               </button>
+
+              @if (autoSubmitEnabled()) {
+                <select
+                  class="dock-delay-select"
+                  [ngModel]="silenceDelayMs()"
+                  (ngModelChange)="silenceDelayMs.set(+$event)"
+                  title="Auto-Submit Pause Delay"
+                >
+                  <option [ngValue]="4000">4s pause</option>
+                  <option [ngValue]="6000">6s pause</option>
+                  <option [ngValue]="8000">8s pause</option>
+                  <option [ngValue]="12000">12s pause</option>
+                </select>
+              }
 
               <button
                 type="button"
@@ -746,17 +802,67 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
         color: var(--text-secondary);
       }
       .timer-chip,
-      .mode-chip {
+      .mode-chip,
+      .voice-select {
         padding: 4px 10px;
         border-radius: 8px;
         background: #171e2c;
         border: 1px solid rgba(148, 163, 184, 0.16);
+        color: #f8fafc;
         font-family: 'JetBrains Mono', monospace;
         font-size: 0.78rem;
+      }
+      .voice-select {
+        font-family: inherit;
+        cursor: pointer;
       }
       .mode-chip.gemini {
         color: #6ee7b7;
         border-color: rgba(16, 185, 129, 0.35);
+      }
+      .level-chip,
+      .conf-chip {
+        padding: 4px 10px;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        background: rgba(99, 102, 241, 0.16);
+        border: 1px solid rgba(99, 102, 241, 0.35);
+        color: #c7d2fe;
+      }
+      .level-chip.upgraded {
+        background: rgba(16, 185, 129, 0.22);
+        border-color: rgba(16, 185, 129, 0.5);
+        color: #6ee7b7;
+      }
+      .conf-chip {
+        background: rgba(16, 185, 129, 0.14);
+        border-color: rgba(16, 185, 129, 0.32);
+        color: #6ee7b7;
+      }
+      .level-up-banner {
+        margin: 8px 20px 0;
+        padding: 9px 14px;
+        border-radius: 10px;
+        background: rgba(16, 185, 129, 0.16);
+        border: 1px solid rgba(16, 185, 129, 0.45);
+        color: #a7f3d0;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-align: center;
+      }
+      .mic-meter {
+        width: 34px;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.25);
+        overflow: hidden;
+      }
+      .mic-meter-fill {
+        display: block;
+        height: 100%;
+        background: #10b981;
+        transition: width 0.08s linear;
       }
       .call-err {
         margin: 8px 20px 0;
@@ -1229,6 +1335,17 @@ const COUNTDOWN_SHOW_AFTER_MS = 650;
         background: rgba(99, 102, 241, 0.28);
         color: #c7d2fe;
       }
+      .dock-delay-select {
+        padding: 8px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(99, 102, 241, 0.35);
+        background: #1b2232;
+        color: #c7d2fe;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        outline: none;
+      }
       .hangup-btn {
         border: none;
         background: #dc2626;
@@ -1268,6 +1385,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
   readonly auth = inject(AuthService);
   readonly speech = inject(SpeechService);
+  readonly voiceAnalyzer = inject(VoiceAnalyzerService);
 
   private cameraEl?: ElementRef<HTMLVideoElement>;
   private screenEl?: ElementRef<HTMLVideoElement>;
@@ -1297,10 +1415,13 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
   readonly screenActive = signal(false);
   readonly micEnabled = signal(true);
   readonly autoSubmitEnabled = signal(true);
+  readonly silenceDelayMs = signal(DEFAULT_SILENCE_AUTO_SUBMIT_MS);
   readonly showCaptions = signal(true);
   readonly showTranscript = signal(true);
   readonly elapsedSeconds = signal(0);
   readonly error = signal('');
+  readonly lastConfidence = signal<number | null>(null);
+  readonly levelBanner = signal('');
 
   readonly autoSubmitCountdownSec = signal<string | null>(null);
   readonly autoSubmitProgressPct = signal(0);
@@ -1386,6 +1507,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
     this.stopSilenceMonitor();
     this.stopCamera();
     this.stopScreenShare();
+    this.voiceAnalyzer.detach();
     this.speech.stopListening();
     this.speech.stopSpeaking();
   }
@@ -1418,6 +1540,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
       });
       this.cameraStream = stream;
       this.cameraActive.set(true);
+      this.voiceAnalyzer.attachStream(stream);
       if (this.cameraEl) {
         this.cameraEl.nativeElement.srcObject = stream;
       }
@@ -1427,6 +1550,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
   }
 
   stopCamera() {
+    this.voiceAnalyzer.detach();
     if (this.cameraStream) {
       this.cameraStream.getTracks().forEach((t) => t.stop());
       this.cameraStream = null;
@@ -1535,6 +1659,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
     this.thinking.set(true);
 
     const screenSnapshotBase64 = this.captureScreenSnapshot();
+    const deliveryMetrics = this.voiceAnalyzer.finalizeTurn(cleaned);
 
     this.api
       .submitAnswer(sess.id, {
@@ -1543,6 +1668,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
         cameraEnabled: this.cameraActive(),
         screenShareEnabled: this.screenActive(),
         durationSeconds: this.elapsedSeconds(),
+        deliveryMetrics,
       })
       .subscribe({
         next: (res) => {
@@ -1551,6 +1677,14 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
           this.answerText = '';
           this.speech.resetTranscript();
           this.session.set(res.session);
+          this.lastConfidence.set(res.candidateFeedback.confidenceScore);
+
+          if (res.candidateFeedback.difficultyDirection === 'up') {
+            this.levelBanner.set(
+              `Level Up! Strong & confident answer — stepping up to ${res.candidateFeedback.nextDifficulty}`,
+            );
+            window.setTimeout(() => this.levelBanner.set(''), 5500);
+          }
 
           if (res.finished) {
             this.cleanupAndGoToReport(sess.id);
@@ -1604,6 +1738,7 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
       this.speech.sttSupported &&
       !this.submitting()
     ) {
+      this.voiceAnalyzer.startTurn();
       this.speech.startListening('');
     }
   }
@@ -1628,23 +1763,27 @@ export class InterviewRoomComponent implements OnInit, OnDestroy {
         return;
       }
 
+      const totalDelayMs = Math.max(
+        COUNTDOWN_SHOW_AFTER_MS + 500,
+        this.silenceDelayMs(),
+      );
       const elapsed = Date.now() - lastAt;
       if (elapsed < COUNTDOWN_SHOW_AFTER_MS) {
         this.clearCountdown();
         return;
       }
 
-      if (elapsed >= SILENCE_AUTO_SUBMIT_MS) {
+      if (elapsed >= totalDelayMs) {
         this.submitCurrentAnswer();
         return;
       }
 
-      const remaining = Math.max(0.1, (SILENCE_AUTO_SUBMIT_MS - elapsed) / 1000);
+      const remaining = Math.max(0.1, (totalDelayMs - elapsed) / 1000);
       const pct = Math.min(
         100,
         Math.round(
           ((elapsed - COUNTDOWN_SHOW_AFTER_MS) /
-            (SILENCE_AUTO_SUBMIT_MS - COUNTDOWN_SHOW_AFTER_MS)) *
+            (totalDelayMs - COUNTDOWN_SHOW_AFTER_MS)) *
             100,
         ),
       );

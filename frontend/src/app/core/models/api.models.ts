@@ -54,17 +54,31 @@ export interface StudyTopic {
   actionPlan: string;
 }
 
+export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional' | 'Expert';
+export type StartingDifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional';
+
+export interface DeliveryMetrics {
+  wpm: number;
+  energyScore: number;
+  fluencyScore: number;
+  hedgingCount: number;
+  acousticConfidence: number;
+}
+
 export interface InterviewMessage {
   id: string;
   sessionId: string;
   role: 'ai' | 'candidate';
   content: string;
   questionTopic?: string | null;
+  questionDifficulty?: DifficultyLevel | null;
   turnIndex: number;
   hadScreenContext: boolean;
   hadVideoContext: boolean;
   evaluationNote?: string | null;
   answerScore?: number | null;
+  confidenceScore?: number | null;
+  deliveryMetrics?: DeliveryMetrics | null;
   createdAt: string;
 }
 
@@ -77,6 +91,9 @@ export interface InterviewSession {
   jobProfile: JobProfile;
   status: 'created' | 'in_progress' | 'completed';
   aiProviderMode: 'gemini' | 'mock';
+  startingDifficulty: StartingDifficultyLevel;
+  currentDifficulty: DifficultyLevel;
+  averageConfidence?: number | null;
   durationSeconds: number;
   cameraEnabled: boolean;
   screenShareEnabled: boolean;

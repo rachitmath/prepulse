@@ -46,25 +46,38 @@ describe('AiService (Mock Fallback Mode)', () => {
         highlights: ['Built SaaS dashboard'],
         education: [],
       },
+      startingDifficulty: 'Beginner',
       totalQuestions: 5,
     });
 
     expect(opening.question).toContain('Alex');
     expect(opening.topic).toBeTruthy();
+    expect(opening.difficulty).toBe('Beginner');
 
     const evalRes = await service.evaluateAndGenerateNext({
       candidateName: 'Alex Mercer',
       jobProfile: sampleProfile,
       history: [],
       answer:
-        'I designed a modular NestJS API backed by PostgreSQL with indexed queries and Redis caching to cut API latency by 45%.',
+        'I designed a modular NestJS API backed by PostgreSQL with composite indexed queries, Redis read-through caching, async message queues, and strict latency SLO metrics to cut p95 latency by 45% across distributed services.',
       questionNumber: 1,
       totalQuestions: 5,
+      currentDifficulty: 'Beginner',
+      deliveryMetrics: {
+        wpm: 135,
+        energyScore: 84,
+        fluencyScore: 86,
+        hedgingCount: 0,
+        acousticConfidence: 85,
+      },
       cameraEnabled: true,
       screenShareEnabled: true,
     });
 
-    expect(evalRes.answerScore).toBeGreaterThanOrEqual(50);
+    expect(evalRes.answerScore).toBeGreaterThanOrEqual(76);
+    expect(evalRes.confidenceScore).toBeGreaterThanOrEqual(68);
+    expect(evalRes.nextDifficulty).toBe('Intermediate');
+    expect(evalRes.difficultyDirection).toBe('up');
     expect(evalRes.nextQuestion).toBeTruthy();
 
     const history = [

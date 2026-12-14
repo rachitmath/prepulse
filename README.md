@@ -48,11 +48,12 @@ Candidates upload their resume (PDF, DOCX, TXT, or pasted text), select a target
 
 ## Key Features
 
-- **Resume-Aware AI Questioning**: Extracts raw text from `.pdf` (`pdf-parse`), `.docx` (`mammoth`), and `.txt`/`.md` files, summarizes skills and experience level, and tailors every interview question to your background.
+- **Resume-Aware AI Questioning & Anti-Repeat Memory**: Extracts raw text from `.pdf` (`pdf-parse`), `.docx` (`mammoth`), and `.txt`/`.md` files, and rotates focus areas and interview angles while avoiding previously asked questions across sessions.
+- **Adaptive Expertise & Tone Confidence Tracking**: Start at **Beginner**, **Intermediate**, or **Professional**. Combines `Web Audio API` microphone prosody metrics (vocal energy, fluency, speaking pace, hedging detection) with LLM evaluation to step difficulty up gradually (`Beginner → Intermediate → Professional → Expert`) as you answer confidently.
 - **Google Meet / Zoom Call Experience**:
   - **Pre-Join Lobby**: Preview webcam, microphone, and screen share before joining.
   - **Dynamic Layouts**: 50/50 gallery view by default, automatically switching to a spotlight presentation layout when you share your screen (`getDisplayMedia`).
-  - **Hands-Free Voice Turn-Taking**: AI speaks questions aloud (`speechSynthesis`), opens your microphone automatically (`SpeechRecognition`), displays live closed captions, and auto-submits after a natural pause (`2.6s` countdown with cancel/send-now controls).
+  - **Human Neural AI Voice & Hands-Free Turn-Taking**: Synthesizes natural neural speech via `POST /api/ai/tts` (`en-US-AvaNeural` + optional ElevenLabs, with browser fallback), opens your microphone automatically (`SpeechRecognition`), displays live closed captions, and auto-submits after an adjustable pause (`6s` default, configurable `4s–12s` in-call).
   - **Multimodal Screen Context**: Captures lightweight JPEG snapshots of your shared screen when answering so Gemini can inspect code, diagrams, or slides you present.
 - **Instant Coaching & Final Evaluation**: Every response is scored (`0–100`) with a coaching note, followed by a comprehensive end-of-interview report persisted in PostgreSQL.
 - **Smart Demo Fallback**: Works out-of-the-box with `GEMINI_API_KEY`, and gracefully falls back to a deterministic Demo AI mode when no API key is configured.
@@ -163,6 +164,7 @@ npm test -- --watch=false
 | `POST` | `/api/auth/login` | Sign in & receive JWT |
 | `GET` | `/api/job-profiles` | List seeded & custom job profiles |
 | `POST` | `/api/resumes/upload` | Upload PDF/DOCX/TXT or paste resume text |
+| `POST` | `/api/ai/tts` | Synthesize natural neural MP3 voice for interviewer speech |
 | `POST` | `/api/interviews` | Create a new mock interview session |
 | `POST` | `/api/interviews/:id/start` | Start interview & generate opening question |
 | `POST` | `/api/interviews/:id/respond` | Submit answer (+ screen snapshot) & get next question |

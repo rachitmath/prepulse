@@ -1,13 +1,47 @@
 import {
   IsBoolean,
+  IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Max,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class DeliveryMetricsDto {
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  wpm?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  energyScore?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  fluencyScore?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  hedgingCount?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  acousticConfidence?: number;
+}
 
 export class CreateInterviewDto {
   @IsUUID()
@@ -22,6 +56,10 @@ export class CreateInterviewDto {
   @Min(3)
   @Max(10)
   totalQuestions?: number;
+
+  @IsOptional()
+  @IsIn(['Beginner', 'Intermediate', 'Professional'])
+  startingDifficulty?: 'Beginner' | 'Intermediate' | 'Professional';
 }
 
 export class StartInterviewDto {
@@ -55,6 +93,11 @@ export class SubmitAnswerDto {
   @IsInt()
   @Min(0)
   durationSeconds?: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DeliveryMetricsDto)
+  deliveryMetrics?: DeliveryMetricsDto;
 }
 
 export class FinishInterviewDto {

@@ -7,7 +7,15 @@ import {
   PrimaryGeneratedColumn,
   type Relation,
 } from 'typeorm';
-import { InterviewSession } from './interview-session.entity.js';
+import { InterviewSession, type DifficultyLevel } from './interview-session.entity.js';
+
+export interface DeliveryMetrics {
+  wpm: number;
+  energyScore: number;
+  fluencyScore: number;
+  hedgingCount: number;
+  acousticConfidence: number;
+}
 
 @Entity('interview_messages')
 export class InterviewMessage {
@@ -46,6 +54,15 @@ export class InterviewMessage {
 
   @Column({ type: 'int', nullable: true })
   answerScore?: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  confidenceScore?: number | null;
+
+  @Column({ type: 'varchar', length: 24, nullable: true })
+  questionDifficulty?: DifficultyLevel | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  deliveryMetrics?: DeliveryMetrics | null;
 
   @CreateDateColumn()
   createdAt: Date;

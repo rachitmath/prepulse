@@ -1,4 +1,12 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+
+export type NeuralVoiceOption =
+  | 'en-US-AvaNeural'
+  | 'en-US-AndrewNeural'
+  | 'en-US-EmmaNeural'
+  | 'en-GB-SoniaNeural';
 
 interface SpeechRecognitionInstance {
   continuous: boolean;
@@ -21,9 +29,13 @@ interface SpeechRecognitionResultEvent {
 
 @Injectable({ providedIn: 'root' })
 export class SpeechService {
+  private readonly http = inject(HttpClient);
+
   readonly isSpeaking = signal(false);
   readonly isListening = signal(false);
   readonly ttsMuted = signal(false);
+  readonly voiceName = signal<NeuralVoiceOption>('en-US-AvaNeural');
+  readonly audioMode = signal<'neural' | 'browser'>('neural');
   readonly interimTranscript = signal('');
   readonly recognizedFinalText = signal('');
   readonly lastSpeechActivityAt = signal<number>(0);
@@ -44,19 +56,98 @@ export class SpeechService {
 
   private recognition: SpeechRecognitionInstance | null = null;
   private keepListening = false;
+  private currentAudio: HTMLAudioElement | null = null;
+  private currentAudioUrl: string | null = null;
+  private speakGeneration = 0;
 
-  speak(text: string): Promise<void> {
-    if (!this.ttsSupported || this.ttsMuted() || !text.trim()) {
-      return Promise.resolve();
+  async speak(text: string): Promise<void> {
+    if (this.ttsMuted() || !text.trim()) {
+      return;
     }
 
     // Pause mic while AI speaks so speaker audio is not transcribed as candidate speech.
     this.stopListening();
+    this.stopSpeaking();
+
+    const gen = ++this.speakGeneration;
+
+    try {
+      const blob = await firstValueFrom(
+        this.http.post(
+          '/api/ai/tts',
+          { text, voice: this.voiceName() },
+          { responseType: 'blob' },
+        ),
+      );
+
+      if (gen !== this.speakGeneration || this.ttsMuted()) {
+        return;
+      }
+
+      this.audioMode.set('neural');
+      await this.playBlobAudio(blob, gen);
+      return;
+    } catch {
+      if (gen !== this.speakGeneration || this.ttsMuted()) {
+        return;
+      }
+      this.audioMode.set('browser');
+      await this.speakWithBrowserFallback(text, gen);
+    }
+  }
+
+  private playBlobAudio(blob: Blob, gen: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      this.currentAudio = audio;
+      this.currentAudioUrl = url;
+
+      const cleanup = () => {
+        if (this.currentAudio === audio) {
+          this.currentAudio = null;
+        }
+        if (this.currentAudioUrl === url) {
+          URL.revokeObjectURL(url);
+          this.currentAudioUrl = null;
+        } else {
+          URL.revokeObjectURL(url);
+        }
+        this.isSpeaking.set(false);
+      };
+
+      audio.onended = () => {
+        cleanup();
+        resolve();
+      };
+      audio.onerror = () => {
+        cleanup();
+        reject(new Error('Audio element playback failed'));
+      };
+
+      if (gen !== this.speakGeneration || this.ttsMuted()) {
+        cleanup();
+        resolve();
+        return;
+      }
+
+      this.isSpeaking.set(true);
+      audio.play().catch((err) => {
+        cleanup();
+        reject(err);
+      });
+    });
+  }
+
+  private speakWithBrowserFallback(text: string, gen: number): Promise<void> {
+    if (!this.ttsSupported || gen !== this.speakGeneration || this.ttsMuted()) {
+      return Promise.resolve();
+    }
 
     return new Promise((resolve) => {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 1.02;
+      utterance.rate = 1.0;
       utterance.pitch = 1.0;
 
       const voices = window.speechSynthesis.getVoices();
@@ -89,6 +180,16 @@ export class SpeechService {
   }
 
   stopSpeaking() {
+    this.speakGeneration++;
+    if (this.currentAudio) {
+      this.currentAudio.pause();
+      this.currentAudio.src = '';
+      this.currentAudio = null;
+    }
+    if (this.currentAudioUrl) {
+      URL.revokeObjectURL(this.currentAudioUrl);
+      this.currentAudioUrl = null;
+    }
     if (this.ttsSupported) {
       window.speechSynthesis.cancel();
     }

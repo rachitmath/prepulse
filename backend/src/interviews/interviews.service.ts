@@ -40,12 +40,15 @@ export class InterviewsService {
       resumeId = resume.id;
     }
 
+    const startingDifficulty = dto.startingDifficulty ?? 'Intermediate';
     const session = this.sessionsRepo.create({
       userId,
       jobProfileId: jobProfile.id,
       resumeId,
       status: 'created',
       aiProviderMode: this.aiService.getProviderMode(),
+      startingDifficulty,
+      currentDifficulty: startingDifficulty,
       totalQuestions: dto.totalQuestions ?? 5,
       currentQuestionIndex: 0,
     });
@@ -98,12 +101,16 @@ export class InterviewsService {
     }
 
     const user = await this.usersRepo.findOne({ where: { id: userId } });
+    const recent = await this.getRecentAiHistory(userId, session.jobProfileId);
     const opening = await this.aiService.generateOpeningQuestion({
       candidateName: user?.fullName || 'Candidate',
       jobProfile: session.jobProfile,
       resumeSummary: session.resume?.parsedSummary ?? null,
       resumeText: session.resume?.extractedText ?? null,
       totalQuestions: session.totalQuestions,
+      startingDifficulty: session.startingDifficulty,
+      previousQuestions: recent.questions,
+      previousTopics: recent.openingTopics,
     });
 
     const cameraEnabled = Boolean(dto.cameraEnabled);
@@ -121,6 +128,7 @@ export class InterviewsService {
       role: 'ai',
       content: opening.question,
       questionTopic: opening.topic,
+      questionDifficulty: opening.difficulty,
       turnIndex: 1,
       hadScreenContext: screenShareEnabled,
       hadVideoContext: cameraEnabled,
@@ -145,6 +153,7 @@ export class InterviewsService {
       dto.screenShareEnabled ?? session.screenShareEnabled;
 
     const currentTurn = Math.max(1, session.currentQuestionIndex);
+    const recent = await this.getRecentAiHistory(userId, session.jobProfileId);
     const evalResult = await this.aiService.evaluateAndGenerateNext({
       candidateName: user?.fullName || 'Candidate',
       jobProfile: session.jobProfile,
@@ -153,12 +162,27 @@ export class InterviewsService {
       answer: dto.answer.trim(),
       questionNumber: currentTurn,
       totalQuestions: session.totalQuestions,
+      currentDifficulty: session.currentDifficulty,
+      deliveryMetrics: dto.deliveryMetrics,
       screenSnapshotBase64: dto.screenSnapshotBase64,
       cameraEnabled,
       screenShareEnabled,
+      previousQuestions: recent.questions,
     });
 
     const nextTurnIndex = (session.messages?.length || 0) + 1;
+    const deliveryMetrics = dto.deliveryMetrics
+      ? {
+          wpm: Math.round(dto.deliveryMetrics.wpm ?? 0),
+          energyScore: Math.round(dto.deliveryMetrics.energyScore ?? 0),
+          fluencyScore: Math.round(dto.deliveryMetrics.fluencyScore ?? 0),
+          hedgingCount: Math.round(dto.deliveryMetrics.hedgingCount ?? 0),
+          acousticConfidence: Math.round(
+            dto.deliveryMetrics.acousticConfidence ?? evalResult.confidenceScore,
+          ),
+        }
+      : null;
+
     const candidateMessage = this.messagesRepo.create({
       sessionId: session.id,
       role: 'candidate',
@@ -167,6 +191,9 @@ export class InterviewsService {
       hadScreenContext: Boolean(dto.screenSnapshotBase64 || screenShareEnabled),
       hadVideoContext: cameraEnabled,
       answerScore: evalResult.answerScore,
+      confidenceScore: evalResult.confidenceScore,
+      questionDifficulty: session.currentDifficulty,
+      deliveryMetrics,
       evaluationNote: evalResult.evaluationNote,
     });
     await this.messagesRepo.save(candidateMessage);
@@ -182,6 +209,7 @@ export class InterviewsService {
         screenShareEnabled,
         durationSeconds: nextDuration,
         currentQuestionIndex: currentTurn + 1,
+        currentDifficulty: evalResult.nextDifficulty,
       });
 
       const aiMessage = this.messagesRepo.create({
@@ -189,6 +217,7 @@ export class InterviewsService {
         role: 'ai',
         content: evalResult.nextQuestion,
         questionTopic: evalResult.nextTopic || 'Follow-up',
+        questionDifficulty: evalResult.nextDifficulty,
         turnIndex: nextTurnIndex + 1,
         hadScreenContext: Boolean(dto.screenSnapshotBase64 || screenShareEnabled),
         hadVideoContext: cameraEnabled,
@@ -201,7 +230,10 @@ export class InterviewsService {
         aiMessage: savedAi,
         candidateFeedback: {
           answerScore: evalResult.answerScore,
+          confidenceScore: evalResult.confidenceScore,
           evaluationNote: evalResult.evaluationNote,
+          difficultyDirection: evalResult.difficultyDirection,
+          nextDifficulty: evalResult.nextDifficulty,
         },
         session: updated,
       };
@@ -211,6 +243,7 @@ export class InterviewsService {
       cameraEnabled,
       screenShareEnabled,
       durationSeconds: nextDuration,
+      currentDifficulty: evalResult.nextDifficulty,
     });
     const completed = await this.finish(session.id, userId, {
       durationSeconds: dto.durationSeconds,
@@ -221,7 +254,10 @@ export class InterviewsService {
       aiMessage: null,
       candidateFeedback: {
         answerScore: evalResult.answerScore,
+        confidenceScore: evalResult.confidenceScore,
         evaluationNote: evalResult.evaluationNote,
+        difficultyDirection: evalResult.difficultyDirection,
+        nextDifficulty: evalResult.nextDifficulty,
       },
       session: completed,
     };
@@ -250,10 +286,20 @@ export class InterviewsService {
       durationSeconds,
     });
 
+    const candidateScores = (session.messages || [])
+      .filter((m) => m.role === 'candidate' && typeof m.confidenceScore === 'number')
+      .map((m) => m.confidenceScore as number);
+    const averageConfidence = candidateScores.length
+      ? Math.round(
+          candidateScores.reduce((sum, v) => sum + v, 0) / candidateScores.length,
+        )
+      : null;
+
     await this.sessionsRepo.update(session.id, {
       status: 'completed',
       completedAt: new Date(),
       durationSeconds,
+      averageConfidence,
       overallScore: report.overallScore,
       categoryScores: report.categoryScores,
       summaryFeedback: report.summaryFeedback,
@@ -262,5 +308,35 @@ export class InterviewsService {
     });
 
     return this.findOne(session.id, userId);
+  }
+
+  private async getRecentAiHistory(userId: string, jobProfileId: string) {
+    const pastSessions = await this.sessionsRepo.find({
+      where: { userId, jobProfileId },
+      relations: { messages: true },
+      order: { createdAt: 'DESC' },
+      take: 4,
+    });
+
+    const questions: string[] = [];
+    const openingTopics: string[] = [];
+
+    for (const s of pastSessions) {
+      const aiMsgs = (s.messages || [])
+        .filter((m) => m.role === 'ai')
+        .sort((a, b) => a.turnIndex - b.turnIndex);
+
+      if (aiMsgs[0]?.questionTopic) {
+        openingTopics.push(aiMsgs[0].questionTopic);
+      }
+      for (const m of aiMsgs) {
+        questions.push(m.content);
+      }
+    }
+
+    return {
+      questions: questions.slice(0, 14),
+      openingTopics,
+    };
   }
 }
