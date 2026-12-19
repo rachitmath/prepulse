@@ -16,6 +16,7 @@ import { InterviewMessage } from './interview-message.entity.js';
 export type InterviewStatus = 'created' | 'in_progress' | 'completed';
 export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional' | 'Expert';
 export type StartingDifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional';
+export type InterviewType = 'technical' | 'behavioral' | 'mixed';
 
 export interface CategoryScores {
   technicalDepth: number;
@@ -68,6 +69,9 @@ export class InterviewSession {
 
   @Column({ type: 'varchar', length: 24, default: 'Intermediate' })
   currentDifficulty: DifficultyLevel;
+
+  @Column({ type: 'varchar', length: 24, default: 'mixed' })
+  interviewType: InterviewType;
 
   @Column({ type: 'int', nullable: true })
   averageConfidence?: number | null;

@@ -7,9 +7,11 @@ import { ApiService } from '../../core/services/api.service';
 import { AuthService } from '../../core/services/auth.service';
 import {
   InterviewSession,
+  InterviewType,
   JobProfile,
   PrepRound,
   PrepSeries,
+  QuotaStatus,
   Resume,
   StartingDifficultyLevel,
 } from '../../core/models/api.models';
@@ -44,6 +46,12 @@ import {
             <div class="kpi-val">{{ resumes().length }}</div>
             <div class="kpi-label">Resumes</div>
           </div>
+          @if (quota(); as q) {
+            <div class="kpi-box">
+              <div class="kpi-val">{{ q.interviewsRemaining }}/{{ q.interviewsLimit }}</div>
+              <div class="kpi-label">Daily Left</div>
+            </div>
+          }
         </div>
       </section>
 
@@ -88,7 +96,12 @@ import {
             @for (round of series.rounds; track round.id) {
               <div class="round-card" [class.completed]="round.status === 'completed'">
                 <div class="round-top">
-                  <span class="round-num">Round {{ round.roundNumber }}</span>
+                  <span class="round-num">
+                    Round {{ round.roundNumber }}
+                    <span class="round-type-tag" [class.beh]="round.roundType === 'behavioral'">
+                      {{ roundTypeLabel(round.roundType) }}
+                    </span>
+                  </span>
                   @if (round.status === 'completed' && round.score !== null && round.score !== undefined) {
                     <span class="score-pill high">Score {{ round.score }}/100</span>
                   } @else if (round.status === 'in_progress') {
@@ -100,6 +113,12 @@ import {
 
                 <div class="round-title">{{ round.title }}</div>
                 <div class="round-desc">{{ round.description }}</div>
+
+                @if (round.adaptationReason) {
+                  <div class="adapt-note">
+                    ⚡ {{ round.adaptationReason }}
+                  </div>
+                }
 
                 <div class="skills-row">
                   @for (topic of round.focusTopics; track topic) {
@@ -384,6 +403,22 @@ import {
         </div>
 
         <div class="launch-controls">
+          <div class="level-picker">
+            <span class="level-lbl">Round Style</span>
+            <div class="level-pills">
+              @for (opt of interviewTypeOptions; track opt.value) {
+                <button
+                  type="button"
+                  class="level-pill"
+                  [class.active]="selectedInterviewType() === opt.value"
+                  (click)="selectedInterviewType.set(opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              }
+            </div>
+          </div>
+
           <div class="level-picker">
             <span class="level-lbl">Expertise</span>
             <div class="level-pills">
@@ -972,11 +1007,27 @@ import {
         gap: 8px;
       }
       .round-num {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
         font-size: 0.74rem;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.06em;
         color: #818cf8;
+      }
+      .round-type-tag {
+        padding: 2px 6px;
+        border-radius: 999px;
+        font-size: 0.66rem;
+        text-transform: none;
+        letter-spacing: 0;
+        background: rgba(148, 163, 184, 0.14);
+        color: var(--text-secondary);
+      }
+      .round-type-tag.beh {
+        background: rgba(236, 72, 153, 0.16);
+        color: #f9a8d4;
       }
       .round-diff {
         font-size: 0.73rem;
@@ -991,6 +1042,15 @@ import {
         font-size: 0.8rem;
         color: var(--text-secondary);
         line-height: 1.45;
+      }
+      .adapt-note {
+        padding: 6px 9px;
+        border-radius: 8px;
+        background: rgba(245, 158, 11, 0.12);
+        border: 1px solid rgba(245, 158, 11, 0.3);
+        color: #fde68a;
+        font-size: 0.74rem;
+        line-height: 1.35;
       }
       .round-foot {
         display: flex;
@@ -1036,6 +1096,7 @@ export class DashboardComponent implements OnInit {
   readonly profiles = signal<JobProfile[]>([]);
   readonly interviews = signal<InterviewSession[]>([]);
   readonly activeSeries = signal<PrepSeries | null>(null);
+  readonly quota = signal<QuotaStatus | null>(null);
   readonly regeneratingSeries = signal(false);
   readonly startingRoundId = signal<string | null>(null);
 
@@ -1046,6 +1107,12 @@ export class DashboardComponent implements OnInit {
     'Beginner',
     'Intermediate',
     'Professional',
+  ];
+  readonly selectedInterviewType = signal<InterviewType>('mixed');
+  readonly interviewTypeOptions: Array<{ value: InterviewType; label: string }> = [
+    { value: 'mixed', label: 'Balanced' },
+    { value: 'behavioral', label: 'Behavioral & Story' },
+    { value: 'technical', label: 'Domain / Tech' },
   ];
   readonly selectedCategory = signal<string>('All');
   readonly resumeInputMode = signal<'file' | 'paste'>('file');
@@ -1135,6 +1202,9 @@ export class DashboardComponent implements OnInit {
       next: (res) => {
         this.auth.updateStoredUser(res.user);
         this.activeSeries.set(res.activeSeries);
+        if (res.quota) {
+          this.quota.set(res.quota);
+        }
         if (res.user.primaryResumeId) {
           this.selectedResumeId.set(res.user.primaryResumeId);
         }
@@ -1156,6 +1226,9 @@ export class DashboardComponent implements OnInit {
       next: (res) => {
         this.regeneratingSeries.set(false);
         this.activeSeries.set(res.activeSeries);
+        if (res.quota) {
+          this.quota.set(res.quota);
+        }
       },
       error: (err) => {
         this.regeneratingSeries.set(false);
@@ -1285,9 +1358,21 @@ export class DashboardComponent implements OnInit {
       });
   }
 
+  roundTypeLabel(type?: InterviewType): string {
+    if (type === 'behavioral') return 'Behavioral';
+    if (type === 'technical') return 'Technical';
+    return 'Mixed';
+  }
+
   startMyAiInterview() {
     const profileId = this.selectedProfileId();
     if (!profileId) return;
+
+    const chosenProfile = this.selectedProfile();
+    const resolvedType: InterviewType =
+      chosenProfile?.category?.trim().toLowerCase() === 'behavioral'
+        ? 'behavioral'
+        : this.selectedInterviewType();
 
     this.error.set('');
     this.startingInterview.set(true);
@@ -1297,6 +1382,7 @@ export class DashboardComponent implements OnInit {
         resumeId: this.selectedResumeId() ?? undefined,
         totalQuestions: this.questionCount,
         startingDifficulty: this.startingDifficulty(),
+        interviewType: resolvedType,
       })
       .subscribe({
         next: (session) => {

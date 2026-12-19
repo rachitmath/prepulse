@@ -56,6 +56,15 @@ export class User {
   @Column({ default: false })
   profileCompleted: boolean;
 
+  @Column({ type: 'int', default: 0 })
+  dailyInterviewsUsed: number;
+
+  @Column({ type: 'int', default: 0 })
+  dailyAiTurnsUsed: number;
+
+  @Column({ type: 'varchar', nullable: true, length: 16 })
+  quotaResetDate?: string | null;
+
   @OneToMany(() => Resume, (resume) => resume.user)
   resumes: Relation<Resume[]>;
 

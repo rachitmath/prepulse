@@ -13,6 +13,7 @@ import { AuthService } from '../auth/auth.service.js';
 import { JobProfilesService } from '../job-profiles/job-profiles.service.js';
 import { ResumesService } from '../resumes/resumes.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { QuotaService } from '../common/quota.service.js';
 import { AnalyzeGapsDto, SaveProfileDto } from './dto/profile.dto.js';
 
 @Injectable()
@@ -30,6 +31,7 @@ export class ProfileService {
     private readonly jobProfilesService: JobProfilesService,
     private readonly resumesService: ResumesService,
     private readonly aiService: AiService,
+    private readonly quotaService: QuotaService,
   ) {}
 
   async getProfileAndSeries(userId: string) {
@@ -51,14 +53,22 @@ export class ProfileService {
       ? await this.resumesService.findOneForUser(user.primaryResumeId, userId).catch(() => null)
       : null;
 
+    const quota = await this.quotaService.getQuotaStatus(userId);
+
     return {
       user: this.authService.sanitizeUser(user),
       primaryResume,
       activeSeries: activeSeries ?? null,
+      quota,
     };
   }
 
+  getQuota(userId: string) {
+    return this.quotaService.getQuotaStatus(userId);
+  }
+
   async analyzeGaps(userId: string, dto: AnalyzeGapsDto) {
+    await this.quotaService.consumeAiTurnQuota(userId);
     const targetJobProfile = await this.jobProfilesService.findOne(dto.targetJobProfileId);
     const resume = dto.resumeId
       ? await this.resumesService.findOneForUser(dto.resumeId, userId)
@@ -126,6 +136,7 @@ export class ProfileService {
   }
 
   async regenerateSeries(userId: string) {
+    await this.quotaService.consumeAiTurnQuota(userId);
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     if (!user || !user.targetJobProfileId) {
       throw new BadRequestException('Complete your career profile first.');
@@ -170,6 +181,8 @@ export class ProfileService {
       }
     }
 
+    await this.quotaService.consumeInterviewQuota(userId);
+
     const session = this.sessionsRepo.create({
       userId,
       jobProfileId: round.series.jobProfileId,
@@ -178,6 +191,7 @@ export class ProfileService {
       aiProviderMode: this.aiService.getProviderMode(),
       startingDifficulty: round.recommendedDifficulty,
       currentDifficulty: round.recommendedDifficulty,
+      interviewType: round.roundType || 'mixed',
       totalQuestions: round.questionCount,
       currentQuestionIndex: 0,
       prepRoundId: round.id,
@@ -245,6 +259,7 @@ export class ProfileService {
         description: r.description,
         focusTopics: r.focusTopics,
         recommendedDifficulty: r.recommendedDifficulty,
+        roundType: r.roundType || 'mixed',
         questionCount: r.questionCount,
         status: 'pending',
       }),

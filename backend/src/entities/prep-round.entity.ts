@@ -8,7 +8,10 @@ import {
   type Relation,
 } from 'typeorm';
 import { PrepSeries } from './prep-series.entity.js';
-import { type StartingDifficultyLevel } from './interview-session.entity.js';
+import {
+  type InterviewType,
+  type StartingDifficultyLevel,
+} from './interview-session.entity.js';
 
 export type PrepRoundStatus = 'pending' | 'in_progress' | 'completed';
 
@@ -39,6 +42,9 @@ export class PrepRound {
   @Column({ type: 'varchar', length: 24, default: 'Intermediate' })
   recommendedDifficulty: StartingDifficultyLevel;
 
+  @Column({ type: 'varchar', length: 24, default: 'mixed' })
+  roundType: InterviewType;
+
   @Column({ type: 'int', default: 5 })
   questionCount: number;
 
@@ -50,6 +56,12 @@ export class PrepRound {
 
   @Column({ type: 'int', nullable: true })
   score?: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  adaptedFromRound?: number | null;
+
+  @Column({ type: 'text', nullable: true })
+  adaptationReason?: string | null;
 
   @CreateDateColumn()
   createdAt: Date;

@@ -261,6 +261,22 @@ const DEFAULT_JOB_PROFILES: Array<Omit<JobProfile, 'id' | 'createdAt'>> = [
     ],
     isDefault: true,
   },
+  {
+    slug: 'behavioral-experience-general',
+    title: 'Behavioral & Experience Walkthrough (All Roles)',
+    category: 'Behavioral',
+    level: 'All Levels',
+    description:
+      'Practice "Tell me about yourself", past project walkthroughs, career transition stories, leadership, conflict resolution, and STAR behavioral questions.',
+    focusAreas: [
+      'Tell Me About Yourself & Career Story',
+      'Past Projects & Measurable Impact (STAR)',
+      'Cross-Team Collaboration & Conflict Resolution',
+      'Ownership, Ambiguity & Handling Failure',
+      'Role Motivation & Growth Mindset',
+    ],
+    isDefault: true,
+  },
 ];
 
 @Injectable()

@@ -158,6 +158,9 @@ const COUNTDOWN_SHOW_AFTER_MS = 1800;
                 LIVE
               </span>
               <span class="call-title">{{ sess.jobProfile.title }}</span>
+              @if (sess.interviewType === 'behavioral') {
+                <span class="mode-chip">Behavioral</span>
+              }
               <span class="call-sep">•</span>
               <span class="call-q">
                 Q{{ Math.max(1, sess.currentQuestionIndex) }}/{{ sess.totalQuestions }}

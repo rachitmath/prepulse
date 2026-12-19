@@ -27,6 +27,16 @@ export interface SkillGapAnalysis {
   gapSummary: string;
 }
 
+export interface QuotaStatus {
+  interviewsUsed: number;
+  interviewsLimit: number;
+  interviewsRemaining: number;
+  aiTurnsUsed: number;
+  aiTurnsLimit: number;
+  aiTurnsRemaining: number;
+  resetsOnUtc: string;
+}
+
 export interface PrepRound {
   id: string;
   seriesId: string;
@@ -35,10 +45,13 @@ export interface PrepRound {
   description: string;
   focusTopics: string[];
   recommendedDifficulty: StartingDifficultyLevel;
+  roundType?: InterviewType;
   questionCount: number;
   status: 'pending' | 'in_progress' | 'completed';
   interviewSessionId?: string | null;
   score?: number | null;
+  adaptedFromRound?: number | null;
+  adaptationReason?: string | null;
   createdAt: string;
 }
 
@@ -61,6 +74,7 @@ export interface ProfileOverviewResponse {
   user: User;
   primaryResume: Resume | null;
   activeSeries: PrepSeries | null;
+  quota?: QuotaStatus;
 }
 
 export interface AuthResponse {
@@ -113,6 +127,7 @@ export interface StudyTopic {
 
 export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional' | 'Expert';
 export type StartingDifficultyLevel = 'Beginner' | 'Intermediate' | 'Professional';
+export type InterviewType = 'technical' | 'behavioral' | 'mixed';
 
 export interface DeliveryMetrics {
   wpm: number;
@@ -150,6 +165,7 @@ export interface InterviewSession {
   aiProviderMode: 'gemini' | 'mock';
   startingDifficulty: StartingDifficultyLevel;
   currentDifficulty: DifficultyLevel;
+  interviewType?: InterviewType;
   averageConfidence?: number | null;
   durationSeconds: number;
   cameraEnabled: boolean;

@@ -5,13 +5,18 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { InterviewSession } from '../entities/interview-session.entity.js';
+import {
+  InterviewSession,
+  type StartingDifficultyLevel,
+  type StudyTopic,
+} from '../entities/interview-session.entity.js';
 import { InterviewMessage } from '../entities/interview-message.entity.js';
 import { User } from '../entities/user.entity.js';
 import { PrepRound } from '../entities/prep-round.entity.js';
 import { JobProfilesService } from '../job-profiles/job-profiles.service.js';
 import { ResumesService } from '../resumes/resumes.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { QuotaService } from '../common/quota.service.js';
 import {
   CreateInterviewDto,
   FinishInterviewDto,
@@ -33,9 +38,11 @@ export class InterviewsService {
     private readonly jobProfilesService: JobProfilesService,
     private readonly resumesService: ResumesService,
     private readonly aiService: AiService,
+    private readonly quotaService: QuotaService,
   ) {}
 
   async create(userId: string, dto: CreateInterviewDto) {
+    await this.quotaService.consumeInterviewQuota(userId);
     const jobProfile = await this.jobProfilesService.findOne(dto.jobProfileId);
     let resumeId: string | null = null;
     if (dto.resumeId) {
@@ -44,6 +51,11 @@ export class InterviewsService {
     }
 
     const startingDifficulty = dto.startingDifficulty ?? 'Intermediate';
+    const inferredType =
+      dto.interviewType ??
+      (jobProfile.category?.trim().toLowerCase() === 'behavioral'
+        ? 'behavioral'
+        : 'mixed');
     const session = this.sessionsRepo.create({
       userId,
       jobProfileId: jobProfile.id,
@@ -52,6 +64,7 @@ export class InterviewsService {
       aiProviderMode: this.aiService.getProviderMode(),
       startingDifficulty,
       currentDifficulty: startingDifficulty,
+      interviewType: inferredType,
       totalQuestions: dto.totalQuestions ?? 5,
       currentQuestionIndex: 0,
     });
@@ -103,6 +116,7 @@ export class InterviewsService {
       return { session: refreshed, aiMessage: latestAi ?? null };
     }
 
+    await this.quotaService.consumeAiTurnQuota(userId);
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     const recent = await this.getRecentAiHistory(userId, session.jobProfileId);
     const opening = await this.aiService.generateOpeningQuestion({
@@ -113,6 +127,7 @@ export class InterviewsService {
       resumeText: session.resume?.extractedText ?? null,
       totalQuestions: session.totalQuestions,
       startingDifficulty: session.startingDifficulty,
+      interviewType: session.interviewType,
       customFocusTopics: session.customFocusTopics ?? null,
       previousQuestions: recent.questions,
       previousTopics: recent.openingTopics,
@@ -152,6 +167,7 @@ export class InterviewsService {
       );
     }
 
+    await this.quotaService.consumeAiTurnQuota(userId);
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     const cameraEnabled = dto.cameraEnabled ?? session.cameraEnabled;
     const screenShareEnabled =
@@ -170,6 +186,7 @@ export class InterviewsService {
       questionNumber: currentTurn,
       totalQuestions: session.totalQuestions,
       currentDifficulty: session.currentDifficulty,
+      interviewType: session.interviewType,
       customFocusTopics: session.customFocusTopics ?? null,
       deliveryMetrics: dto.deliveryMetrics,
       screenSnapshotBase64: dto.screenSnapshotBase64,
@@ -294,6 +311,7 @@ export class InterviewsService {
       resumeText: session.resume?.extractedText ?? null,
       startingDifficulty: session.startingDifficulty,
       currentDifficulty: session.currentDifficulty,
+      interviewType: session.interviewType,
       history: session.messages || [],
       durationSeconds,
     });
@@ -324,9 +342,94 @@ export class InterviewsService {
         status: 'completed',
         score: report.overallScore,
       });
+      await this.adaptNextRound(
+        session.prepRoundId,
+        report.overallScore,
+        report.topicsToPrepare,
+        session.messages || [],
+      );
     }
 
     return this.findOne(session.id, userId);
+  }
+
+  private async adaptNextRound(
+    completedRoundId: string,
+    overallScore: number,
+    topicsToPrepare: StudyTopic[],
+    messages: InterviewMessage[],
+  ) {
+    const completedRound = await this.roundsRepo.findOne({
+      where: { id: completedRoundId },
+    });
+    if (!completedRound) return;
+
+    const nextRound = await this.roundsRepo.findOne({
+      where: {
+        seriesId: completedRound.seriesId,
+        roundNumber: completedRound.roundNumber + 1,
+        status: 'pending',
+      },
+    });
+    if (!nextRound) return;
+
+    const lowTurnTopics = messages
+      .filter((m) => m.role === 'ai' && m.questionTopic)
+      .filter((aiMsg) => {
+        const nextCandidate = messages.find(
+          (c) => c.role === 'candidate' && c.turnIndex === aiMsg.turnIndex + 1,
+        );
+        return nextCandidate && (nextCandidate.answerScore ?? 100) < 72;
+      })
+      .map((m) => m.questionTopic as string);
+
+    const priorityWeakTopics = topicsToPrepare
+      .filter((t) => t.priority === 'high' || t.priority === 'medium')
+      .map((t) => t.topic);
+
+    const weakTopics = Array.from(
+      new Set([...priorityWeakTopics, ...lowTurnTopics]),
+    ).slice(0, 2);
+
+    const mergedTopics =
+      completedRound.roundType === 'behavioral' && nextRound.roundType !== 'behavioral'
+        ? Array.from(
+            new Set([...(nextRound.focusTopics || []), ...weakTopics.slice(0, 1)]),
+          ).slice(0, 4)
+        : Array.from(
+            new Set([...weakTopics, ...(nextRound.focusTopics || [])]),
+          ).slice(0, 4);
+
+    const levels: StartingDifficultyLevel[] = [
+      'Beginner',
+      'Intermediate',
+      'Professional',
+    ];
+    const curIdx = Math.max(0, levels.indexOf(nextRound.recommendedDifficulty));
+    let nextDiff = nextRound.recommendedDifficulty;
+    if (overallScore >= 82 && curIdx < levels.length - 1) {
+      nextDiff = levels[curIdx + 1];
+    } else if (overallScore < 58 && curIdx > 0) {
+      nextDiff = levels[curIdx - 1];
+    }
+
+    const reasonParts: string[] = [];
+    if (weakTopics.length) {
+      reasonParts.push(`Prioritized ${weakTopics.join(' & ')}`);
+    }
+    if (nextDiff !== nextRound.recommendedDifficulty) {
+      reasonParts.push(`adjusted level to ${nextDiff}`);
+    }
+    const adaptationReason = reasonParts.length
+      ? `${reasonParts.join(' and ')} after Round ${completedRound.roundNumber} (${overallScore}/100).`
+      : `Calibrated from Round ${completedRound.roundNumber} (${overallScore}/100).`;
+
+    await this.roundsRepo.update(nextRound.id, {
+      focusTopics: mergedTopics,
+      recommendedDifficulty: nextDiff,
+      adaptedFromRound: completedRound.roundNumber,
+      adaptationReason,
+    });
   }
 
   private async getRecentAiHistory(userId: string, jobProfileId: string) {

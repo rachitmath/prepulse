@@ -195,6 +195,66 @@ describe('AiService (Mock Fallback Mode)', () => {
     });
 
     expect(series.rounds.length).toBe(5);
+    expect(series.rounds[0].roundType).toBe('behavioral');
     expect(series.rounds[0].focusTopics.length).toBeGreaterThan(0);
+  });
+
+  it('runs behavioral & experience rounds starting with Tell me about yourself', async () => {
+    const opening = await service.generateOpeningQuestion({
+      candidateName: 'Rachit Mathur',
+      targetRole: 'AI Engineer',
+      jobProfile: sampleProfile,
+      resumeSummary: {
+        skills: ['TypeScript', 'Angular', 'NestJS'],
+        experienceLevel: 'Mid-Level',
+        highlights: ['Led SaaS interview platform architecture'],
+        education: [],
+      },
+      startingDifficulty: 'Intermediate',
+      interviewType: 'behavioral',
+      totalQuestions: 4,
+    });
+
+    expect(opening.question).toContain('Welcome to PrepPulse');
+    expect(opening.question).toMatch(/tell(ing)? me.*about yourself/i);
+    expect(opening.topic).toContain('Tell Me About Yourself');
+
+    const followUp = await service.evaluateAndGenerateNext({
+      candidateName: 'Rachit Mathur',
+      targetRole: 'AI Engineer',
+      jobProfile: sampleProfile,
+      history: [
+        {
+          id: 'b1',
+          sessionId: 'sb1',
+          role: 'ai',
+          content: opening.question,
+          questionTopic: opening.topic,
+          turnIndex: 1,
+          hadScreenContext: false,
+          hadVideoContext: true,
+          createdAt: new Date(),
+        },
+      ] as InterviewMessage[],
+      answer:
+        'Over the past four years I led full-stack delivery for our SaaS product, collaborated with product stakeholders during tight deadlines, resolved cross-team architecture disagreements, and improved onboarding conversion metrics by 28 percent.',
+      questionNumber: 1,
+      totalQuestions: 4,
+      currentDifficulty: 'Intermediate',
+      interviewType: 'behavioral',
+      deliveryMetrics: {
+        wpm: 140,
+        energyScore: 82,
+        fluencyScore: 84,
+        hedgingCount: 0,
+        acousticConfidence: 83,
+      },
+      cameraEnabled: true,
+      screenShareEnabled: false,
+    });
+
+    expect(followUp.answerScore).toBeGreaterThanOrEqual(76);
+    expect(followUp.nextQuestion).toBeTruthy();
+    expect(followUp.nextTopic).toBeTruthy();
   });
 });

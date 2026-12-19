@@ -60,6 +60,10 @@ export class CreateInterviewDto {
   @IsOptional()
   @IsIn(['Beginner', 'Intermediate', 'Professional'])
   startingDifficulty?: 'Beginner' | 'Intermediate' | 'Professional';
+
+  @IsOptional()
+  @IsIn(['technical', 'behavioral', 'mixed'])
+  interviewType?: 'technical' | 'behavioral' | 'mixed';
 }
 
 export class StartInterviewDto {

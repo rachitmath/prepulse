@@ -7,6 +7,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import {
   CurrentUser,
@@ -46,6 +47,7 @@ export class InterviewsController {
     return this.interviewsService.findOne(id, user.userId);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post(':id/start')
   start(
     @CurrentUser() user: AuthenticatedUser,
@@ -55,6 +57,7 @@ export class InterviewsController {
     return this.interviewsService.start(id, user.userId, dto);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post(':id/respond')
   respond(
     @CurrentUser() user: AuthenticatedUser,
@@ -64,6 +67,7 @@ export class InterviewsController {
     return this.interviewsService.respond(id, user.userId, dto);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post(':id/finish')
   finish(
     @CurrentUser() user: AuthenticatedUser,

@@ -6,6 +6,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -27,6 +28,7 @@ export class SynthesizeTtsDto {
 export class AiController {
   constructor(private readonly ttsService: TtsService) {}
 
+  @Throttle({ default: { limit: 25, ttl: 60000 } })
   @Post('tts')
   @HttpCode(200)
   async synthesize(@Body() dto: SynthesizeTtsDto, @Res() res: Response) {

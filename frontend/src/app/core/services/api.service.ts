@@ -6,6 +6,7 @@ import {
   HealthResponse,
   InterviewMessage,
   InterviewSession,
+  InterviewType,
   JobProfile,
   PrepRound,
   ProfileOverviewResponse,
@@ -63,6 +64,7 @@ export class ApiService {
     resumeId?: string;
     totalQuestions?: number;
     startingDifficulty?: StartingDifficultyLevel;
+    interviewType?: InterviewType;
   }) {
     return this.http.post<InterviewSession>('/api/interviews', payload);
   }

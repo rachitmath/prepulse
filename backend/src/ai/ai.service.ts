@@ -6,6 +6,7 @@ import { JobProfile } from '../entities/job-profile.entity.js';
 import {
   CategoryScores,
   type DifficultyLevel,
+  type InterviewType,
   type StartingDifficultyLevel,
   StudyTopic,
 } from '../entities/interview-session.entity.js';
@@ -22,6 +23,7 @@ export interface GeneratedPrepRound {
   description: string;
   focusTopics: string[];
   recommendedDifficulty: StartingDifficultyLevel;
+  roundType: InterviewType;
   questionCount: number;
 }
 import {
@@ -75,6 +77,17 @@ const GENERAL_DIFFICULTY_GUIDANCE: Record<DifficultyLevel, string> = {
     'Professional/Senior level: probe strategic leadership, cross-functional conflict, ROI/budget tradeoffs, and high-stakes execution.',
   Expert:
     'Executive/Expert level: challenge the candidate with ambiguous organization-wide strategy, risk governance, and complex market/operational turnarounds.',
+};
+
+const BEHAVIORAL_DIFFICULTY_GUIDANCE: Record<DifficultyLevel, string> = {
+  Beginner:
+    'Foundational behavioral level: ask warm, open questions about their background ("Tell me about yourself"), favorite projects, teamwork, and motivation using clear STAR prompts.',
+  Intermediate:
+    'Intermediate behavioral level: probe personal ownership, cross-team collaboration, competing deadlines, and measurable outcomes from real resume experiences.',
+  Professional:
+    'Senior behavioral level: challenge the candidate on stakeholder conflict, handling failure or ambiguity, mentoring others, and high-stakes decisions they owned.',
+  Expert:
+    'Executive behavioral level: test org-wide influence without authority, culture shaping, strategic disagreements with leadership, and high-consequence trade-offs.',
 };
 
 const KNOWN_SKILLS = [
@@ -152,6 +165,14 @@ const GENERAL_INTERVIEW_ANGLES = [
   'a process improvement and execution strategy scenario',
 ];
 
+const BEHAVIORAL_INTERVIEW_ANGLES = [
+  'a STAR behavioral deep dive into a proud achievement from their resume',
+  'a cross-functional disagreement or stakeholder alignment experience',
+  'an ownership story about handling ambiguity, a setback, or a mistake',
+  'a career growth narrative connecting past experience to this target role',
+  'a leadership, mentoring, or high-pressure deadline prioritization scenario',
+];
+
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
@@ -217,17 +238,23 @@ ${text.slice(0, 12000)}`;
     resumeText?: string | null;
     totalQuestions: number;
     startingDifficulty?: DifficultyLevel;
+    interviewType?: InterviewType;
     customFocusTopics?: string[] | null;
     previousQuestions?: string[];
     previousTopics?: string[];
   }): Promise<{ question: string; topic: string; difficulty: DifficultyLevel }> {
     const firstName = params.candidateName.split(' ')[0] || 'there';
     const difficulty: DifficultyLevel = params.startingDifficulty || 'Intermediate';
-    const isTech = isTechCategory(params.jobProfile.category);
-    const angles = isTech ? TECH_INTERVIEW_ANGLES : GENERAL_INTERVIEW_ANGLES;
-    const guidance = (isTech ? TECH_DIFFICULTY_GUIDANCE : GENERAL_DIFFICULTY_GUIDANCE)[
-      difficulty
-    ];
+    const effectiveType = this.resolveInterviewType(
+      params.interviewType,
+      params.jobProfile,
+      params.customFocusTopics,
+    );
+    const { isBehavioral, angles, guidanceMap, persona } = this.resolveTrackStyle(
+      effectiveType,
+      params.jobProfile.category,
+    );
+    const guidance = guidanceMap[difficulty];
 
     const activeAreas = params.customFocusTopics?.length
       ? params.customFocusTopics
@@ -236,7 +263,9 @@ ${text.slice(0, 12000)}`;
     const recentTopicSet = new Set((params.previousTopics || []).slice(0, 2));
     const freshTopics = focusAreas.filter((f) => !recentTopicSet.has(f));
     const topicPool = freshTopics.length ? freshTopics : focusAreas;
-    const chosenFocus = topicPool[Math.floor(Math.random() * topicPool.length)];
+    const chosenFocus = isBehavioral
+      ? 'Tell Me About Yourself & Experience Walkthrough'
+      : topicPool[Math.floor(Math.random() * topicPool.length)];
     const chosenAngle = angles[Math.floor(Math.random() * angles.length)];
     const contextBlock = this.buildCandidateContextBlock({
       candidateName: params.candidateName,
@@ -256,18 +285,23 @@ ${text.slice(0, 12000)}`;
 
     if (this.geminiClient) {
       try {
-        const persona = isTech
-          ? 'senior technical interviewer'
-          : `senior ${params.jobProfile.category} hiring manager`;
-        const prompt = `${contextBlock}
-
-Selected starting difficulty: "${difficulty}" — ${guidance}
-For Question 1 of ${params.totalQuestions}, focus on "${chosenFocus}" via ${chosenAngle} at the "${difficulty}" level.
-${avoidBlock}
-
+        const openingTask = isBehavioral
+          ? `This is a BEHAVIORAL & EXPERIENCE ROUND.
+Instructions:
+- Open naturally with "Welcome to PrepPulse, ${firstName}!" and a warm greeting acknowledging their background or current/past experience from their resume.
+- Make Question 1 a genuine "Tell me about yourself" and experience walkthrough tailored to their resume and goal of ${params.targetRole || params.jobProfile.title}: ask them to walk you through their background, a standout project or experience, and what draws them to this target role (2-4 spoken sentences, warm and conversational).`
+          : `For Question 1 of ${params.totalQuestions}, focus on "${chosenFocus}" via ${chosenAngle} at the "${difficulty}" level.
 Instructions:
 - Open naturally with "Welcome to PrepPulse, ${firstName}!" and a warm 1-sentence human greeting referencing a specific project, skill, or role from their resume/profile if available.
-- Transition smoothly into Question 1 in conversational spoken English (use contractions, natural cadence, 2-4 sentences total — ready to be spoken aloud).
+- Transition smoothly into Question 1 in conversational spoken English (use contractions, natural cadence, 2-4 sentences total — ready to be spoken aloud).`;
+
+        const prompt = `${contextBlock}
+
+Interview Round Mode: "${effectiveType}"
+Selected starting difficulty: "${difficulty}" — ${guidance}
+${avoidBlock}
+
+${openingTask}
 Return JSON: { "question": string, "topic": string }`;
 
         const res = await this.geminiClient.models.generateContent({
@@ -296,6 +330,21 @@ Return JSON: { "question": string, "topic": string }`;
       ? `I noticed ${params.resumeSummary.skills.slice(0, 3).join(', ')} on your resume.`
       : `I'm excited to learn about your background.`;
 
+    if (isBehavioral) {
+      const targetLabel = params.targetRole || params.jobProfile.title;
+      const behavioralOpening: Record<DifficultyLevel, string> = {
+        Beginner: `Welcome to PrepPulse, ${firstName}! ${resumeHook} To kick off our behavioral and experience round, could you tell me a bit about yourself, walk through your favorite past project, and share what excites you about ${targetLabel}?`,
+        Intermediate: `Welcome to PrepPulse, ${firstName}! ${resumeHook} Let's start with you telling me about yourself — walk me through your experience so far, the impact you're proudest of, and what's motivating your move toward ${targetLabel}.`,
+        Professional: `Welcome to PrepPulse, ${firstName}! ${resumeHook} To get started on this experience deep dive, tell me about yourself and walk me through the career arc and toughest ownership moments leading you toward ${targetLabel}.`,
+        Expert: `Welcome to PrepPulse, ${firstName}! ${resumeHook} Let's open with your leadership narrative — walk me through the scope you've owned, your highest-impact decisions, and why ${targetLabel} is the right next chapter.`,
+      };
+      return {
+        topic: chosenFocus,
+        difficulty,
+        question: behavioralOpening[difficulty],
+      };
+    }
+
     const questionByDifficulty: Record<DifficultyLevel, string> = {
       Beginner: `Welcome to PrepPulse, ${firstName}! Let's begin your ${params.jobProfile.title} practice interview. ${resumeHook} Let's start comfortably with the fundamentals of ${chosenFocus}: in simple terms, why does it matter in this role and how have you applied it?`,
       Intermediate: `Welcome to PrepPulse, ${firstName}! Let's begin your ${params.jobProfile.title} mock interview. ${resumeHook} Let's start with ${chosenFocus} through ${chosenAngle}: can you walk me through a real example from your work and the tradeoffs you weighed?`,
@@ -321,6 +370,7 @@ Return JSON: { "question": string, "topic": string }`;
     questionNumber: number;
     totalQuestions: number;
     currentDifficulty: DifficultyLevel;
+    interviewType?: InterviewType;
     customFocusTopics?: string[] | null;
     deliveryMetrics?: Partial<DeliveryMetrics>;
     screenSnapshotBase64?: string;
@@ -337,12 +387,23 @@ Return JSON: { "question": string, "topic": string }`;
     nextTopic?: string;
   }> {
     const isFinalQuestion = params.questionNumber >= params.totalQuestions;
-    const isTech = isTechCategory(params.jobProfile.category);
-    const angles = isTech ? TECH_INTERVIEW_ANGLES : GENERAL_INTERVIEW_ANGLES;
-    const guidanceMap = isTech ? TECH_DIFFICULTY_GUIDANCE : GENERAL_DIFFICULTY_GUIDANCE;
-    const focusAreas = params.customFocusTopics?.length
-      ? params.customFocusTopics
-      : params.jobProfile.focusAreas;
+    const effectiveType = this.resolveInterviewType(
+      params.interviewType,
+      params.jobProfile,
+      params.customFocusTopics,
+    );
+    const { isTech, isBehavioral, angles, guidanceMap, persona } =
+      this.resolveTrackStyle(effectiveType, params.jobProfile.category);
+    const focusAreas = isBehavioral
+      ? [
+          'Past Projects & Measurable Impact (STAR)',
+          'Cross-Team Collaboration & Conflict Resolution',
+          'Ownership, Ambiguity & Handling Failure',
+          'Role Motivation & Career Transition Story',
+        ]
+      : params.customFocusTopics?.length
+        ? params.customFocusTopics
+        : params.jobProfile.focusAreas;
     const coveredTopics = new Set(
       params.history
         .map((m) => m.questionTopic?.toLowerCase())
@@ -387,17 +448,20 @@ Return JSON: { "question": string, "topic": string }`;
         const upLevel = DIFFICULTY_LADDER[Math.min(DIFFICULTY_LADDER.length - 1, curIdx + 1)];
         const downLevel = DIFFICULTY_LADDER[Math.max(0, curIdx - 1)];
 
-        const persona = isTech
-          ? 'senior technical interviewer'
-          : `senior ${params.jobProfile.category} hiring manager`;
+        const behavioralGuidelines = isBehavioral
+          ? `\nBehavioral & Experience Evaluation Rules:
+- Assess the answer on STAR clarity (Situation, Task, Action, Result), personal ownership ("I" vs "we"), self-awareness, and concrete impact.
+- Ask natural follow-up questions probing deeper into specific projects, roles, transitions, or teamwork challenges from their answer or resume.`
+          : '';
 
         const prompt = `${contextBlock}
 
 Session state:
+- Interview Round Mode: "${effectiveType}"
 - Question ${params.questionNumber} of ${params.totalQuestions}
 - Current difficulty: "${params.currentDifficulty}" (${guidanceMap[params.currentDifficulty]})
 - Camera active: ${params.cameraEnabled}, Screen share active: ${params.screenShareEnabled}
-- ${metricsContext}
+- ${metricsContext}${behavioralGuidelines}
 ${avoidBlock}
 
 Conversation so far:
@@ -483,6 +547,7 @@ Return strict JSON:
                   params.jobProfile.title,
                   params.screenShareEnabled,
                   isTech,
+                  isBehavioral,
                 ),
             nextTopic: isFinalQuestion
               ? undefined
@@ -494,7 +559,11 @@ Return strict JSON:
       }
     }
 
-    return this.mockEvaluateAndNext(params, nextFocus, isFinalQuestion);
+    return this.mockEvaluateAndNext(
+      { ...params, interviewType: effectiveType },
+      nextFocus,
+      isFinalQuestion,
+    );
   }
 
   async generateFinalReport(params: {
@@ -505,6 +574,7 @@ Return strict JSON:
     resumeText?: string | null;
     startingDifficulty?: DifficultyLevel;
     currentDifficulty?: DifficultyLevel;
+    interviewType?: InterviewType;
     history: InterviewMessage[];
     durationSeconds: number;
   }): Promise<{
@@ -514,6 +584,10 @@ Return strict JSON:
     strengths: string[];
     topicsToPrepare: StudyTopic[];
   }> {
+    const effectiveType = this.resolveInterviewType(
+      params.interviewType,
+      params.jobProfile,
+    );
     if (this.geminiClient) {
       try {
         const contextBlock = this.buildCandidateContextBlock({
@@ -533,13 +607,14 @@ Return strict JSON:
 
         const prompt = `${contextBlock}
 
+Interview Mode: ${effectiveType}
 Difficulty progression: ${params.startingDifficulty || 'Intermediate'} -> ${params.currentDifficulty || 'Intermediate'}
 Duration: ${params.durationSeconds} seconds
 
 Transcript:
 ${transcript}
 
-Produce a personalized final interview scorecard referencing the candidate's resume gaps and actual answers. Return strict JSON:
+Produce a personalized final interview scorecard referencing the candidate's resume gaps and actual answers${effectiveType === 'behavioral' ? ' (evaluating STAR storytelling, personal ownership, experience clarity, and career narrative)' : ''}. Return strict JSON:
 {
   "overallScore": number (0-100),
   "categoryScores": {
@@ -636,6 +711,7 @@ Produce a personalized final interview scorecard referencing the candidate's res
       questionNumber: number;
       totalQuestions: number;
       currentDifficulty: DifficultyLevel;
+      interviewType?: InterviewType;
       deliveryMetrics?: Partial<DeliveryMetrics>;
       screenShareEnabled: boolean;
     },
@@ -643,10 +719,15 @@ Produce a personalized final interview scorecard referencing the candidate's res
     isFinalQuestion: boolean,
   ) {
     const words = params.answer.trim().split(/\s+/).filter(Boolean).length;
-    const isTech = isTechCategory(params.jobProfile.category);
-    const hasDomainTerms = /(api|database|cache|index|async|scale|test|latency|component|state|docker|auth|tradeoff|metric|complexity|design|partition|queue|shard|consistency|revenue|roi|kpi|budget|forecast|valuation|stakeholder|pipeline|conversion|campaign|compliance|workflow|risk|margin|strategy)/i.test(
-      params.answer,
-    );
+    const isBehavioral = params.interviewType === 'behavioral';
+    const isTech = !isBehavioral && isTechCategory(params.jobProfile.category);
+    const hasDomainTerms = isBehavioral
+      ? /(led|owned|built|collaborat|team|stakeholder|conflict|deadline|result|impact|improved|metric|reduced|increased|learned|challenge|situation|action|project|experience)/i.test(
+          params.answer,
+        )
+      : /(api|database|cache|index|async|scale|test|latency|component|state|docker|auth|tradeoff|metric|complexity|design|partition|queue|shard|consistency|revenue|roi|kpi|budget|forecast|valuation|stakeholder|pipeline|conversion|campaign|compliance|workflow|risk|margin|strategy)/i.test(
+          params.answer,
+        );
     const answerScore = Math.min(
       95,
       46 + Math.min(30, Math.floor(words / 2)) + (hasDomainTerms ? 15 : 0),
@@ -706,6 +787,7 @@ Produce a personalized final interview scorecard referencing the candidate's res
         params.jobProfile.title,
         params.screenShareEnabled,
         isTech,
+        isBehavioral,
       );
 
     return {
@@ -725,10 +807,23 @@ Produce a personalized final interview scorecard referencing the candidate's res
     roleTitle: string,
     screenShareEnabled: boolean,
     isTech = true,
+    isBehavioral = false,
   ): string {
     const screenHint = screenShareEnabled
       ? ' (feel free to use your shared screen to illustrate)'
       : '';
+    if (isBehavioral) {
+      switch (difficulty) {
+        case 'Beginner':
+          return `For ${focus} in ${roleTitle}: can you share a specific story from a past project or role where you stepped up — what was the situation, what did you do, and how did it turn out?`;
+        case 'Intermediate':
+          return `Digging into ${focus}: tell me about a time you collaborated across teams or dealt with shifting priorities — what specific actions did you take and what changed as a result?`;
+        case 'Professional':
+          return `At a ${difficulty} level on ${focus}: tell me about a disagreement with a teammate or stakeholder, or a moment something went wrong under your ownership — how did you handle it and what did you learn?`;
+        case 'Expert':
+          return `For ${difficulty} leadership on ${focus}: walk me through a high-ambiguity situation where you had to influence leadership or align multiple teams without direct authority.`;
+      }
+    }
     if (!isTech) {
       switch (difficulty) {
         case 'Beginner':
@@ -996,6 +1091,8 @@ Return strict JSON:
 
     if (this.geminiClient) {
       try {
+        const isBehavioralProfile =
+          params.targetJobProfile.category?.trim().toLowerCase() === 'behavioral';
         const prompt = `Design a structured 5-round Mock Interview Prep Series for ${params.candidateName}.
 Current Role: ${params.currentRole} (${params.experienceYears ?? 'unknown'} years experience)
 Target Role: ${params.targetJobProfile.title} (${params.targetJobProfile.category} - ${params.targetJobProfile.level})
@@ -1004,11 +1101,15 @@ Transferable Strengths: ${params.transferableSkills.join(', ') || 'General exper
 Candidate's Priority Areas to Improve: ${focusPool.join(', ')}
 Target Job Focus Areas: ${params.targetJobProfile.focusAreas.join(', ')}
 
-Create 5 progressive rounds ordered from foundational gap-building to full role simulation:
-- Round 1: Core gap warmup (${params.preferredDifficulty === 'Professional' ? 'Intermediate' : params.preferredDifficulty})
-- Rounds 2-3: Targeted deep dives on the candidate's weakest / selected improvement areas
-- Round 4: System/Strategy & Design round connecting their past experience to the target role
-- Round 5: Full End-to-End Mock Interview Simulation
+Create 5 progressive rounds ordered from foundational narrative & gap-building to full role simulation:
+${
+  isBehavioralProfile
+    ? `- All 5 rounds should use "roundType": "behavioral", progressing from "Tell me about yourself & career story" -> "STAR projects & ownership" -> "Conflict & stakeholder alignment" -> "Failure, ambiguity & feedback" -> "Executive behavioral & leadership loop".`
+    : `- Round 1: Behavioral & Experience Walkthrough ("roundType": "behavioral", starting with "Tell me about yourself", past project stories, and why ${params.targetJobProfile.title})
+- Rounds 2-3: Targeted deep dives on the candidate's weakest / selected improvement areas ("roundType": "technical")
+- Round 4: System/Strategy & Design round connecting their past experience to the target role ("roundType": "technical")
+- Round 5: Full End-to-End Mock Interview Simulation combining role skills and behavioral depth ("roundType": "mixed")`
+}
 
 Return strict JSON:
 {
@@ -1017,10 +1118,11 @@ Return strict JSON:
   "rounds": [
     {
       "roundNumber": number (1..5),
-      "title": string (e.g. "Python & DSA Foundations"),
+      "title": string (e.g. "Behavioral & Experience Story" or "Python & DSA Foundations"),
       "description": string (1-2 sentences on what this round tests),
       "focusTopics": string[] (2-3 specific focus topics for this round),
       "recommendedDifficulty": "Beginner" | "Intermediate" | "Professional",
+      "roundType": "behavioral" | "technical" | "mixed",
       "questionCount": number (4 or 5)
     }
   ]
@@ -1038,24 +1140,40 @@ Return strict JSON:
         }>(res.text ?? '');
 
         if (Array.isArray(parsed?.rounds) && parsed.rounds.length >= 3) {
-          const validRounds = parsed.rounds.slice(0, 6).map((r, idx) => ({
-            roundNumber: idx + 1,
-            title: r.title || `Round ${idx + 1}`,
-            description: r.description || 'Focused mock interview round.',
-            focusTopics:
-              Array.isArray(r.focusTopics) && r.focusTopics.length
-                ? r.focusTopics.slice(0, 4)
-                : focusPool.slice(0, 2),
-            recommendedDifficulty: (['Beginner', 'Intermediate', 'Professional'].includes(
-              r.recommendedDifficulty,
-            )
-              ? r.recommendedDifficulty
-              : params.preferredDifficulty) as StartingDifficultyLevel,
-            questionCount:
-              typeof r.questionCount === 'number' && r.questionCount >= 3 && r.questionCount <= 7
-                ? Math.round(r.questionCount)
-                : 5,
-          }));
+          const validRounds = parsed.rounds.slice(0, 6).map((r, idx) => {
+            const fallbackType: InterviewType = isBehavioralProfile
+              ? 'behavioral'
+              : idx === 0
+                ? 'behavioral'
+                : idx === parsed.rounds!.length - 1
+                  ? 'mixed'
+                  : 'technical';
+            const roundType: InterviewType =
+              r.roundType === 'behavioral' ||
+              r.roundType === 'technical' ||
+              r.roundType === 'mixed'
+                ? r.roundType
+                : fallbackType;
+            return {
+              roundNumber: idx + 1,
+              title: r.title || `Round ${idx + 1}`,
+              description: r.description || 'Focused mock interview round.',
+              focusTopics:
+                Array.isArray(r.focusTopics) && r.focusTopics.length
+                  ? r.focusTopics.slice(0, 4)
+                  : focusPool.slice(0, 2),
+              recommendedDifficulty: (['Beginner', 'Intermediate', 'Professional'].includes(
+                r.recommendedDifficulty,
+              )
+                ? r.recommendedDifficulty
+                : params.preferredDifficulty) as StartingDifficultyLevel,
+              roundType,
+              questionCount:
+                typeof r.questionCount === 'number' && r.questionCount >= 3 && r.questionCount <= 7
+                  ? Math.round(r.questionCount)
+                  : 5,
+            };
+          });
           return {
             title:
               parsed.title ||
@@ -1091,38 +1209,46 @@ Return strict JSON:
 
     return {
       title: `${params.currentRole} → ${params.targetJobProfile.title} Prep Series`,
-      summary: `A 5-round personalized roadmap starting from your key focus areas (${focusPool.slice(0, 3).join(', ')}) and building up to full ${params.targetJobProfile.title} readiness.`,
+      summary: `A 5-round personalized roadmap starting with your behavioral story and progressing through your key focus areas (${focusPool.slice(0, 3).join(', ')}) up to full ${params.targetJobProfile.title} readiness.`,
       rounds: [
         {
           roundNumber: 1,
-          title: `Foundations: ${pickTopics(0, 1)[0]}`,
-          description: `Warm up core concepts and build confidence around ${pickTopics(0, 2).join(' and ')}.`,
-          focusTopics: pickTopics(0, 2),
+          title: 'Behavioral & Experience Story',
+          description: `Practice "Tell me about yourself", walk through your ${params.currentRole} impact using STAR, and articulate why you're aiming for ${params.targetJobProfile.title}.`,
+          focusTopics: [
+            'Tell Me About Yourself & Career Story',
+            'Past Projects & Measurable Impact (STAR)',
+            'Collaboration & Ownership',
+          ],
           recommendedDifficulty: step1Diff,
+          roundType: 'behavioral',
           questionCount: 4,
         },
         {
           roundNumber: 2,
-          title: `Core Bridge: ${pickTopics(1, 1)[0]}`,
-          description: `Apply practical problem solving in ${pickTopics(1, 2).join(' and ')} tailored to your background.`,
-          focusTopics: pickTopics(1, 2),
+          title: `Foundations & Core Bridge: ${pickTopics(0, 1)[0]}`,
+          description: `Warm up core concepts and apply practical problem solving in ${pickTopics(0, 2).join(' and ')}.`,
+          focusTopics: pickTopics(0, 2),
           recommendedDifficulty: step2Diff,
+          roundType: 'technical',
           questionCount: 5,
         },
         {
           roundNumber: 3,
-          title: `Deep Dive: ${pickTopics(2, 1)[0]}`,
-          description: `Probe edge cases, tradeoffs, and measurable outcomes across ${pickTopics(2, 2).join(' and ')}.`,
-          focusTopics: pickTopics(2, 2),
+          title: `Deep Dive: ${pickTopics(1, 1)[0]}`,
+          description: `Probe edge cases, tradeoffs, and measurable outcomes across ${pickTopics(1, 2).join(' and ')}.`,
+          focusTopics: pickTopics(1, 2),
           recommendedDifficulty: params.preferredDifficulty,
+          roundType: 'technical',
           questionCount: 5,
         },
         {
           roundNumber: 4,
           title: 'Architecture & Role Scenarios',
           description: `Connect your ${params.currentRole} strengths with end-to-end ${params.targetJobProfile.title} decision making.`,
-          focusTopics: pickTopics(3, 3),
+          focusTopics: pickTopics(2, 3),
           recommendedDifficulty: finalDiff,
+          roundType: 'technical',
           questionCount: 5,
         },
         {
@@ -1133,9 +1259,53 @@ Return strict JSON:
             new Set([...focusPool.slice(0, 2), ...params.targetJobProfile.focusAreas.slice(0, 2)]),
           ),
           recommendedDifficulty: finalDiff,
+          roundType: 'mixed',
           questionCount: 5,
         },
       ],
+    };
+  }
+
+  private resolveInterviewType(
+    interviewType?: InterviewType | null,
+    jobProfile?: JobProfile | null,
+    customFocusTopics?: string[] | null,
+  ): InterviewType {
+    if (interviewType === 'behavioral' || interviewType === 'technical') {
+      return interviewType;
+    }
+    if (jobProfile?.category?.trim().toLowerCase() === 'behavioral') {
+      return 'behavioral';
+    }
+    if (
+      customFocusTopics?.some((t) =>
+        /tell me about yourself|behavioral|\bstar\b|career story/i.test(t),
+      )
+    ) {
+      return 'behavioral';
+    }
+    return interviewType || 'mixed';
+  }
+
+  private resolveTrackStyle(effectiveType: InterviewType, category?: string) {
+    if (effectiveType === 'behavioral') {
+      return {
+        isBehavioral: true,
+        isTech: false,
+        angles: BEHAVIORAL_INTERVIEW_ANGLES,
+        guidanceMap: BEHAVIORAL_DIFFICULTY_GUIDANCE,
+        persona: 'warm, perceptive hiring manager and behavioral interviewer',
+      };
+    }
+    const isTech = isTechCategory(category);
+    return {
+      isBehavioral: false,
+      isTech,
+      angles: isTech ? TECH_INTERVIEW_ANGLES : GENERAL_INTERVIEW_ANGLES,
+      guidanceMap: isTech ? TECH_DIFFICULTY_GUIDANCE : GENERAL_DIFFICULTY_GUIDANCE,
+      persona: isTech
+        ? 'senior technical interviewer'
+        : `senior ${category || 'domain'} hiring manager`,
     };
   }
 

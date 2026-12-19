@@ -8,6 +8,7 @@ import {
   Put,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import {
   CurrentUser,
@@ -26,6 +27,12 @@ export class ProfileController {
     return this.profileService.getProfileAndSeries(user.userId);
   }
 
+  @Get('quota')
+  getQuota(@CurrentUser() user: AuthenticatedUser) {
+    return this.profileService.getQuota(user.userId);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('analyze-gaps')
   analyzeGaps(
     @CurrentUser() user: AuthenticatedUser,
@@ -34,6 +41,7 @@ export class ProfileController {
     return this.profileService.analyzeGaps(user.userId, dto);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Put()
   saveProfile(
     @CurrentUser() user: AuthenticatedUser,
@@ -42,6 +50,7 @@ export class ProfileController {
     return this.profileService.saveProfileAndGenerateSeries(user.userId, dto);
   }
 
+  @Throttle({ default: { limit: 8, ttl: 60000 } })
   @Post('series/regenerate')
   regenerateSeries(@CurrentUser() user: AuthenticatedUser) {
     return this.profileService.regenerateSeries(user.userId);
