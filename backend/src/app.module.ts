@@ -33,6 +33,25 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: async (config: ConfigService) => {
+        const databaseUrl = config.get<string>('DATABASE_URL')?.trim();
+        const synchronize =
+          config.get<string>('TYPEORM_SYNCHRONIZE')?.trim() !== 'false';
+        const sslEnv = config.get<string>('DATABASE_SSL')?.trim().toLowerCase();
+        const useSsl =
+          sslEnv === 'true' ||
+          (sslEnv !== 'false' &&
+            Boolean(databaseUrl && databaseUrl.includes('sslmode=require')));
+
+        if (databaseUrl) {
+          return {
+            type: 'postgres',
+            url: databaseUrl,
+            ssl: useSsl ? { rejectUnauthorized: false } : false,
+            entities: [User, Resume, JobProfile, InterviewSession, InterviewMessage],
+            synchronize,
+          };
+        }
+
         const host = config.get<string>('POSTGRES_HOST') || 'localhost';
         const port = Number(config.get<string>('POSTGRES_PORT') || 5432);
         const username = config.get<string>('POSTGRES_USER') || 'postgres';
@@ -48,8 +67,9 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
           username,
           password,
           database,
+          ssl: useSsl ? { rejectUnauthorized: false } : false,
           entities: [User, Resume, JobProfile, InterviewSession, InterviewMessage],
-          synchronize: true,
+          synchronize,
         };
       },
     }),

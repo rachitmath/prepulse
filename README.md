@@ -139,6 +139,27 @@ Open `http://localhost:4200` in **Chrome** or **Edge** (recommended for Web Spee
 
 ---
 
+## Deployment
+
+### Option A: Render Blueprint (`render.yaml`)
+1. Push this repository to GitHub and create a new **Blueprint** in Render pointing to [render.yaml](render.yaml).
+2. Set `GEMINI_API_KEY`, `FRONTEND_URL` (your `preppulse-web` URL) on `preppulse-api`, and `API_URL` (your `preppulse-api` URL) on `preppulse-web`.
+
+### Option B: Full-Stack Production Docker Compose
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+Serves the Angular SPA + Nginx `/api` proxy on `http://localhost` (port `80`), connected to the NestJS container and PostgreSQL 16.
+
+### Option C: Split Hosting (Vercel Frontend + Render/Railway Backend)
+1. Deploy `backend/` as a Node web service (`npm ci && npm run build`, start `node dist/main.js`) with `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `FRONTEND_URL`, and `GEMINI_API_KEY`.
+2. Deploy `frontend/` on Vercel (Root Directory: `frontend`, Output Directory: `dist/frontend/browser`, SPA routing configured in [frontend/vercel.json](frontend/vercel.json)) and inject your backend URL into `public/config.js`:
+   ```bash
+   echo "window.__PREPPULSE_API_URL__='https://your-backend-url';" > public/config.js && npm run build
+   ```
+
+---
+
 ## Testing & Verification
 
 ```bash
