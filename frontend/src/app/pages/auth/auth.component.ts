@@ -285,9 +285,11 @@ export class AuthComponent {
           });
 
     req$.subscribe({
-      next: () => {
+      next: (res) => {
         this.loading.set(false);
-        void this.router.navigate(['/dashboard']);
+        void this.router.navigate([
+          res.user.profileCompleted ? '/dashboard' : '/profile-setup',
+        ]);
       },
       error: (err) => {
         this.loading.set(false);
@@ -303,9 +305,11 @@ export class AuthComponent {
     const demoPass = 'DemoPass123!';
 
     this.auth.login(demoEmail, demoPass).subscribe({
-      next: () => {
+      next: (res) => {
         this.loading.set(false);
-        void this.router.navigate(['/dashboard']);
+        void this.router.navigate([
+          res.user.profileCompleted ? '/dashboard' : '/profile-setup',
+        ]);
       },
       error: () => {
         this.auth
@@ -316,9 +320,11 @@ export class AuthComponent {
             targetRole: 'Full-Stack Engineer',
           })
           .subscribe({
-            next: () => {
+            next: (res) => {
               this.loading.set(false);
-              void this.router.navigate(['/dashboard']);
+              void this.router.navigate([
+                res.user.profileCompleted ? '/dashboard' : '/profile-setup',
+              ]);
             },
             error: (err) => {
               this.loading.set(false);

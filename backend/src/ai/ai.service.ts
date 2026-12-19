@@ -6,8 +6,24 @@ import { JobProfile } from '../entities/job-profile.entity.js';
 import {
   CategoryScores,
   type DifficultyLevel,
+  type StartingDifficultyLevel,
   StudyTopic,
 } from '../entities/interview-session.entity.js';
+
+export interface SkillGapRecommendation {
+  topic: string;
+  reason: string;
+  priority: 'high' | 'medium';
+}
+
+export interface GeneratedPrepRound {
+  roundNumber: number;
+  title: string;
+  description: string;
+  focusTopics: string[];
+  recommendedDifficulty: StartingDifficultyLevel;
+  questionCount: number;
+}
 import {
   type DeliveryMetrics,
   InterviewMessage,
@@ -195,11 +211,13 @@ ${text.slice(0, 12000)}`;
 
   async generateOpeningQuestion(params: {
     candidateName: string;
+    targetRole?: string | null;
     jobProfile: JobProfile;
     resumeSummary?: ParsedResumeSummary | null;
     resumeText?: string | null;
     totalQuestions: number;
     startingDifficulty?: DifficultyLevel;
+    customFocusTopics?: string[] | null;
     previousQuestions?: string[];
     previousTopics?: string[];
   }): Promise<{ question: string; topic: string; difficulty: DifficultyLevel }> {
@@ -210,18 +228,24 @@ ${text.slice(0, 12000)}`;
     const guidance = (isTech ? TECH_DIFFICULTY_GUIDANCE : GENERAL_DIFFICULTY_GUIDANCE)[
       difficulty
     ];
-    const skillsList = params.resumeSummary?.skills?.length
-      ? params.resumeSummary.skills.join(', ')
-      : params.jobProfile.category;
 
-    const focusAreas = params.jobProfile.focusAreas.length
-      ? params.jobProfile.focusAreas
-      : ['Core Competency'];
+    const activeAreas = params.customFocusTopics?.length
+      ? params.customFocusTopics
+      : params.jobProfile.focusAreas;
+    const focusAreas = activeAreas.length ? activeAreas : ['Core Competency'];
     const recentTopicSet = new Set((params.previousTopics || []).slice(0, 2));
     const freshTopics = focusAreas.filter((f) => !recentTopicSet.has(f));
     const topicPool = freshTopics.length ? freshTopics : focusAreas;
     const chosenFocus = topicPool[Math.floor(Math.random() * topicPool.length)];
     const chosenAngle = angles[Math.floor(Math.random() * angles.length)];
+    const contextBlock = this.buildCandidateContextBlock({
+      candidateName: params.candidateName,
+      targetRole: params.targetRole,
+      jobProfile: params.jobProfile,
+      resumeSummary: params.resumeSummary,
+      resumeText: params.resumeText,
+      maxResumeChars: 4000,
+    });
 
     const avoidBlock = params.previousQuestions?.length
       ? `\nDo NOT repeat or closely paraphrase any of these questions already asked to this candidate in prior sessions:\n${params.previousQuestions
@@ -235,22 +259,22 @@ ${text.slice(0, 12000)}`;
         const persona = isTech
           ? 'senior technical interviewer'
           : `senior ${params.jobProfile.category} hiring manager`;
-        const prompt = `You are a friendly, sharp ${persona} conducting a live video & screen-share interview with ${params.candidateName} for the "${params.jobProfile.title}" (${params.jobProfile.level}) role.
-Candidate selected starting difficulty: "${difficulty}" — ${guidance}
-All role focus areas: ${focusAreas.join(', ')}.
-For THIS Question 1, start specifically with "${chosenFocus}" framed around ${chosenAngle} at the "${difficulty}" level.
-Candidate resume skills: ${skillsList}.
-Resume excerpt:
-${(params.resumeText || 'No resume uploaded').slice(0, 4000)}
+        const prompt = `${contextBlock}
+
+Selected starting difficulty: "${difficulty}" — ${guidance}
+For Question 1 of ${params.totalQuestions}, focus on "${chosenFocus}" via ${chosenAngle} at the "${difficulty}" level.
 ${avoidBlock}
 
-Generate a concise, natural spoken opening greeting that starts with "Welcome to PrepPulse" and then asks a fresh, distinct Question 1 of ${params.totalQuestions} tailored to "${difficulty}" difficulty. Keep it conversational (2-4 sentences) so it sounds great read aloud.
+Instructions:
+- Open naturally with "Welcome to PrepPulse, ${firstName}!" and a warm 1-sentence human greeting referencing a specific project, skill, or role from their resume/profile if available.
+- Transition smoothly into Question 1 in conversational spoken English (use contractions, natural cadence, 2-4 sentences total — ready to be spoken aloud).
 Return JSON: { "question": string, "topic": string }`;
 
         const res = await this.geminiClient.models.generateContent({
           model: this.geminiModel,
           contents: prompt,
           config: {
+            systemInstruction: `You are Ava, a warm, perceptive ${persona} conducting a live video call interview. Speak like a real human colleague, never robotic or scripted.`,
             responseMimeType: 'application/json',
             temperature: 0.9,
           },
@@ -288,13 +312,16 @@ Return JSON: { "question": string, "topic": string }`;
 
   async evaluateAndGenerateNext(params: {
     candidateName: string;
+    targetRole?: string | null;
     jobProfile: JobProfile;
     resumeSummary?: ParsedResumeSummary | null;
+    resumeText?: string | null;
     history: InterviewMessage[];
     answer: string;
     questionNumber: number;
     totalQuestions: number;
     currentDifficulty: DifficultyLevel;
+    customFocusTopics?: string[] | null;
     deliveryMetrics?: Partial<DeliveryMetrics>;
     screenSnapshotBase64?: string;
     cameraEnabled: boolean;
@@ -313,7 +340,9 @@ Return JSON: { "question": string, "topic": string }`;
     const isTech = isTechCategory(params.jobProfile.category);
     const angles = isTech ? TECH_INTERVIEW_ANGLES : GENERAL_INTERVIEW_ANGLES;
     const guidanceMap = isTech ? TECH_DIFFICULTY_GUIDANCE : GENERAL_DIFFICULTY_GUIDANCE;
-    const focusAreas = params.jobProfile.focusAreas;
+    const focusAreas = params.customFocusTopics?.length
+      ? params.customFocusTopics
+      : params.jobProfile.focusAreas;
     const coveredTopics = new Set(
       params.history
         .map((m) => m.questionTopic?.toLowerCase())
@@ -330,12 +359,21 @@ Return JSON: { "question": string, "topic": string }`;
 
     if (this.geminiClient) {
       try {
+        const contextBlock = this.buildCandidateContextBlock({
+          candidateName: params.candidateName,
+          targetRole: params.targetRole,
+          jobProfile: params.jobProfile,
+          resumeSummary: params.resumeSummary,
+          resumeText: params.resumeText,
+          maxResumeChars: 2400,
+        });
+
         const transcript = params.history
-          .map((m) => `${m.role === 'ai' ? 'Interviewer' : 'Candidate'}: ${m.content}`)
+          .map((m) => `${m.role === 'ai' ? 'Ava' : params.candidateName}: ${m.content}`)
           .join('\n');
 
         const avoidBlock = params.previousQuestions?.length
-          ? `\nAvoid repeating these previously asked questions from earlier sessions:\n${params.previousQuestions
+          ? `\nAvoid repeating these questions from earlier sessions:\n${params.previousQuestions
               .slice(0, 10)
               .map((q) => `- ${q}`)
               .join('\n')}`
@@ -345,26 +383,51 @@ Return JSON: { "question": string, "topic": string }`;
           ? `Voice delivery metrics: ${params.deliveryMetrics.wpm ?? 'n/a'} WPM, vocal energy ${params.deliveryMetrics.energyScore ?? 'n/a'}/100, fluency ${params.deliveryMetrics.fluencyScore ?? 'n/a'}/100, hedging phrases ${params.deliveryMetrics.hedgingCount ?? 0}.`
           : 'Candidate answered via text or without mic prosody metrics.';
 
-        const evalPrompt = `You are a senior ${isTech ? 'technical interviewer' : params.jobProfile.category + ' hiring manager'} for "${params.jobProfile.title}" (${params.jobProfile.level}).
-Current question difficulty: "${params.currentDifficulty}" (${guidanceMap[params.currentDifficulty]}).
-${metricsContext}
-Transcript so far:
+        const curIdx = Math.max(0, DIFFICULTY_LADDER.indexOf(params.currentDifficulty));
+        const upLevel = DIFFICULTY_LADDER[Math.min(DIFFICULTY_LADDER.length - 1, curIdx + 1)];
+        const downLevel = DIFFICULTY_LADDER[Math.max(0, curIdx - 1)];
+
+        const persona = isTech
+          ? 'senior technical interviewer'
+          : `senior ${params.jobProfile.category} hiring manager`;
+
+        const prompt = `${contextBlock}
+
+Session state:
+- Question ${params.questionNumber} of ${params.totalQuestions}
+- Current difficulty: "${params.currentDifficulty}" (${guidanceMap[params.currentDifficulty]})
+- Camera active: ${params.cameraEnabled}, Screen share active: ${params.screenShareEnabled}
+- ${metricsContext}
+${avoidBlock}
+
+Conversation so far:
 ${transcript}
 
-Candidate's latest answer to Question ${params.questionNumber} of ${params.totalQuestions}:
+${params.candidateName}'s latest answer:
 "${params.answer}"
-${params.screenSnapshotBase64 ? 'A live screenshot of the candidate’s shared screen is attached.' : ''}
+${params.screenSnapshotBase64 ? 'A live screenshot of the candidate’s shared screen is attached. If relevant code, slides, or notes are visible, react to them naturally.' : ''}
 
-Evaluate:
-1. "answerScore" (0-100) for domain accuracy, depth, and completeness relative to "${params.currentDifficulty}" expectations.
-2. "linguisticConfidence" (0-100) reflecting how certain, structured, and decisive the answer is (lower if hesitant/vague/guessing).
-3. "evaluationNote" (1 concise coaching sentence).
-Return JSON: { "answerScore": number, "linguisticConfidence": number, "evaluationNote": string }`;
+Tasks:
+1. Score the answer ("answerScore" 0-100) relative to "${params.currentDifficulty}" expectations.
+2. Score "linguisticConfidence" (0-100) based on certainty, structure, and decisiveness.
+3. Write a 1-sentence coaching "evaluationNote".
+${
+  isFinalQuestion
+    ? '4. This was the final question — set "nextQuestion": null and "nextTopic": null.'
+    : `4. Write Ava's natural spoken response as "nextQuestion" (2-4 sentences):
+   - First, react genuinely like a human in a conversation to one specific detail ${params.candidateName} just shared (or gently encourage if they seemed unsure).
+   - Adaptive difficulty rule: if answerScore >= 76 and confidence is strong, step UP to "${upLevel}" (${guidanceMap[upLevel]}); if answerScore < 48 and confidence is low, step DOWN to "${downLevel}" (${guidanceMap[downLevel]}); otherwise stay at "${params.currentDifficulty}".
+   - Then either ask a natural follow-up probing deeper into what they said / a relevant project or skill from their resume, OR bridge smoothly into "${nextFocus}" (${nextAngle}).
+   - Keep it conversational, warm, and ready to speak aloud (use contractions, no bullet lists).`
+}
 
-        const evalContents: any[] = [{ text: evalPrompt }];
+Return strict JSON:
+{ "answerScore": number, "linguisticConfidence": number, "evaluationNote": string, "nextQuestion": string | null, "nextTopic": string | null }`;
+
+        const contents: any[] = [{ text: prompt }];
         if (params.screenSnapshotBase64) {
           const cleanBase64 = params.screenSnapshotBase64.replace(/^data:image\/\w+;base64,/, '');
-          evalContents.push({
+          contents.push({
             inlineData: {
               mimeType: 'image/jpeg',
               data: cleanBase64,
@@ -372,25 +435,28 @@ Return JSON: { "answerScore": number, "linguisticConfidence": number, "evaluatio
           });
         }
 
-        const evalRes = await this.geminiClient.models.generateContent({
+        const res = await this.geminiClient.models.generateContent({
           model: this.geminiModel,
-          contents: evalContents,
+          contents,
           config: {
+            systemInstruction: `You are Ava, a warm, empathetic, sharp ${persona} having a natural 1-on-1 video conversation. You know the candidate's resume and target role thoroughly and connect questions to their real experience.`,
             responseMimeType: 'application/json',
-            temperature: 0.3,
+            temperature: 0.75,
           },
         });
 
-        const parsedEval = this.safeJsonParse<{
+        const parsed = this.safeJsonParse<{
           answerScore?: number;
           linguisticConfidence?: number;
           evaluationNote?: string;
-        }>(evalRes.text ?? '');
+          nextQuestion?: string | null;
+          nextTopic?: string | null;
+        }>(res.text ?? '');
 
-        if (typeof parsedEval?.answerScore === 'number') {
-          const answerScore = this.clampScore(parsedEval.answerScore);
+        if (typeof parsed?.answerScore === 'number') {
+          const answerScore = this.clampScore(parsed.answerScore);
           const confidenceScore = this.blendConfidence(
-            parsedEval.linguisticConfidence ?? answerScore,
+            parsed.linguisticConfidence ?? answerScore,
             params.answer,
             params.deliveryMetrics,
           );
@@ -400,71 +466,27 @@ Return JSON: { "answerScore": number, "linguisticConfidence": number, "evaluatio
             confidenceScore,
           );
 
-          if (isFinalQuestion) {
-            return {
-              answerScore,
-              confidenceScore,
-              evaluationNote:
-                parsedEval.evaluationNote ||
-                'Solid response with room for deeper examples.',
-              nextDifficulty: progression.nextDifficulty,
-              difficultyDirection: progression.direction,
-            };
-          }
-
-          const transitionHint =
-            progression.direction === 'up'
-              ? `The candidate answered strongly and confidently, so smoothly step UP difficulty from ${params.currentDifficulty} to ${progression.nextDifficulty}. Briefly acknowledge their strong answer before asking.`
-              : progression.direction === 'down'
-                ? `The candidate seemed unsure or struggled, so gently step to ${progression.nextDifficulty} difficulty with a supportive, clearer guiding question.`
-                : `Keep difficulty at ${progression.nextDifficulty}.`;
-
-          const nextPrompt = `You are a senior ${isTech ? 'technical interviewer' : params.jobProfile.category + ' hiring manager'} for "${params.jobProfile.title}".
-Candidate: ${params.candidateName}.
-${transitionHint}
-Target difficulty for Question ${params.questionNumber + 1} of ${params.totalQuestions}: "${progression.nextDifficulty}" — ${guidanceMap[progression.nextDifficulty]}
-Focus topic: "${nextFocus}" via ${nextAngle}.
-${avoidBlock}
-
-Transcript including their latest answer:
-${transcript}
-Candidate: ${params.answer}
-
-Generate the spoken Question ${params.questionNumber + 1} in 2-3 conversational sentences calibrated to "${progression.nextDifficulty}".
-Return JSON: { "nextQuestion": string, "nextTopic": string }`;
-
-          const nextRes = await this.geminiClient.models.generateContent({
-            model: this.geminiModel,
-            contents: nextPrompt,
-            config: {
-              responseMimeType: 'application/json',
-              temperature: 0.85,
-            },
-          });
-
-          const parsedNext = this.safeJsonParse<{
-            nextQuestion?: string;
-            nextTopic?: string;
-          }>(nextRes.text ?? '');
-
           return {
             answerScore,
             confidenceScore,
             evaluationNote:
-              parsedEval.evaluationNote ||
+              parsed.evaluationNote ||
               'Solid response with room for deeper examples.',
             nextDifficulty: progression.nextDifficulty,
             difficultyDirection: progression.direction,
-            nextQuestion:
-              parsedNext?.nextQuestion ||
-              this.buildAdaptiveMockQuestion(
-                progression.nextDifficulty,
-                nextFocus,
-                params.jobProfile.title,
-                params.screenShareEnabled,
-                isTech,
-              ),
-            nextTopic: parsedNext?.nextTopic || nextFocus,
+            nextQuestion: isFinalQuestion
+              ? undefined
+              : parsed.nextQuestion ||
+                this.buildAdaptiveMockQuestion(
+                  progression.nextDifficulty,
+                  nextFocus,
+                  params.jobProfile.title,
+                  params.screenShareEnabled,
+                  isTech,
+                ),
+            nextTopic: isFinalQuestion
+              ? undefined
+              : parsed.nextTopic || nextFocus,
           };
         }
       } catch (err) {
@@ -477,8 +499,12 @@ Return JSON: { "nextQuestion": string, "nextTopic": string }`;
 
   async generateFinalReport(params: {
     candidateName: string;
+    targetRole?: string | null;
     jobProfile: JobProfile;
     resumeSummary?: ParsedResumeSummary | null;
+    resumeText?: string | null;
+    startingDifficulty?: DifficultyLevel;
+    currentDifficulty?: DifficultyLevel;
     history: InterviewMessage[];
     durationSeconds: number;
   }): Promise<{
@@ -490,6 +516,14 @@ Return JSON: { "nextQuestion": string, "nextTopic": string }`;
   }> {
     if (this.geminiClient) {
       try {
+        const contextBlock = this.buildCandidateContextBlock({
+          candidateName: params.candidateName,
+          targetRole: params.targetRole,
+          jobProfile: params.jobProfile,
+          resumeSummary: params.resumeSummary,
+          resumeText: params.resumeText,
+          maxResumeChars: 2000,
+        });
         const transcript = params.history
           .map(
             (m) =>
@@ -497,15 +531,15 @@ Return JSON: { "nextQuestion": string, "nextTopic": string }`;
           )
           .join('\n');
 
-        const prompt = `Produce the final interview scorecard for ${params.candidateName} interviewing for "${params.jobProfile.title}" (${params.jobProfile.level}).
-Role focus areas: ${params.jobProfile.focusAreas.join(', ')}
-Resume skills: ${(params.resumeSummary?.skills || []).join(', ') || 'Not specified'}
+        const prompt = `${contextBlock}
+
+Difficulty progression: ${params.startingDifficulty || 'Intermediate'} -> ${params.currentDifficulty || 'Intermediate'}
 Duration: ${params.durationSeconds} seconds
 
 Transcript:
 ${transcript}
 
-Return strict JSON:
+Produce a personalized final interview scorecard referencing the candidate's resume gaps and actual answers. Return strict JSON:
 {
   "overallScore": number (0-100),
   "categoryScores": {
@@ -523,7 +557,7 @@ Return strict JSON:
       "reason": string,
       "actionPlan": string
     }
-  ] (3-5 concrete study topics tailored to gaps in the answers and job profile)
+  ] (3-5 concrete study topics tailored to gaps in the answers, resume, and job profile)
 }`;
 
         const res = await this.geminiClient.models.generateContent({
@@ -597,6 +631,7 @@ Return strict JSON:
   private mockEvaluateAndNext(
     params: {
       jobProfile: JobProfile;
+      resumeSummary?: ParsedResumeSummary | null;
       answer: string;
       questionNumber: number;
       totalQuestions: number;
@@ -648,12 +683,20 @@ Return strict JSON:
       };
     }
 
+    const resumeSkill = params.resumeSummary?.skills?.[0];
+    const resumeBridge =
+      resumeSkill && params.questionNumber === 1
+        ? `connecting that with your ${resumeSkill} background, `
+        : '';
+
     const prefix =
       progression.direction === 'up'
-        ? `Strong and confident answer — let's step up to ${progression.nextDifficulty} level. `
+        ? `That's a really solid and confident explanation — let's step up to ${progression.nextDifficulty} level, ${resumeBridge}`
         : progression.direction === 'down'
-          ? `No worries at all — let's explore this at a ${progression.nextDifficulty} level first. `
-          : '';
+          ? `No worries at all, let's take a step back to ${progression.nextDifficulty} level — `
+          : words >= 20
+            ? `Got it, thanks for walking through that — ${resumeBridge}`
+            : `Thanks for sharing — `;
 
     const nextQuestion =
       prefix +
@@ -828,6 +871,310 @@ Return strict JSON:
       strengths,
       topicsToPrepare: prioritizedTopics.slice(0, 5),
     };
+  }
+
+  async analyzeSkillGaps(params: {
+    currentRole: string;
+    targetJobProfile: JobProfile;
+    experienceYears?: number;
+    resumeSummary?: ParsedResumeSummary | null;
+    resumeText?: string | null;
+  }): Promise<{
+    transferableSkills: string[];
+    recommendedImprovements: SkillGapRecommendation[];
+    gapSummary: string;
+  }> {
+    const isTech = isTechCategory(params.targetJobProfile.category);
+    const resumeSkills = params.resumeSummary?.skills || [];
+
+    if (this.geminiClient) {
+      try {
+        const prompt = `A candidate is preparing for a career transition or interview upgrade.
+Current Role: "${params.currentRole}" (${params.experienceYears ?? 'unknown'} years experience)
+Target Role: "${params.targetJobProfile.title}" (${params.targetJobProfile.category} - ${params.targetJobProfile.level})
+Target Role Description: ${params.targetJobProfile.description}
+Target Focus Areas: ${params.targetJobProfile.focusAreas.join(', ')}
+Extracted Resume Skills: ${resumeSkills.join(', ') || 'None extracted'}
+Resume Highlights: ${(params.resumeSummary?.highlights || []).join(' | ') || 'None'}
+Resume Excerpt: ${(params.resumeText || '').slice(0, 3500)}
+
+Compare what the candidate already brings vs. what "${params.targetJobProfile.title}" demands (including foundational gaps like Data Structures & Algorithms, System Design, Python, or SQL if relevant to a role switch).
+Return strict JSON:
+{
+  "transferableSkills": string[] (3-6 skills/strengths from their current role/resume that carry over well),
+  "recommendedImprovements": [
+    {
+      "topic": string (concise 2-5 word topic name),
+      "reason": string (1 crisp sentence explaining why this bridges their current role to the target role),
+      "priority": "high" | "medium"
+    }
+  ] (5-7 prioritized areas to prepare),
+  "gapSummary": string (2-3 encouraging sentences explaining their bridge strategy)
+}`;
+
+        const res = await this.geminiClient.models.generateContent({
+          model: this.geminiModel,
+          contents: prompt,
+          config: { responseMimeType: 'application/json', temperature: 0.4 },
+        });
+        const parsed = this.safeJsonParse<{
+          transferableSkills?: string[];
+          recommendedImprovements?: SkillGapRecommendation[];
+          gapSummary?: string;
+        }>(res.text ?? '');
+
+        if (
+          Array.isArray(parsed?.recommendedImprovements) &&
+          parsed.recommendedImprovements.length > 0
+        ) {
+          return {
+            transferableSkills: Array.isArray(parsed.transferableSkills)
+              ? parsed.transferableSkills.slice(0, 8)
+              : resumeSkills.slice(0, 5),
+            recommendedImprovements: parsed.recommendedImprovements
+              .slice(0, 8)
+              .map((r) => ({
+                topic: r.topic,
+                reason: r.reason,
+                priority: r.priority === 'medium' ? 'medium' : 'high',
+              })),
+            gapSummary:
+              parsed.gapSummary ||
+              `Your ${params.currentRole} background gives you a strong foundation as you bridge the remaining skills for ${params.targetJobProfile.title}.`,
+          };
+        }
+      } catch (err) {
+        this.logger.warn(`Gemini skill-gap analysis failed, using fallback: ${String(err)}`);
+      }
+    }
+
+    const resumeLower = new Set(resumeSkills.map((s) => s.toLowerCase()));
+    const transferableSkills = resumeSkills.length
+      ? resumeSkills.slice(0, 5)
+      : [params.currentRole, 'Problem Solving', 'Stakeholder Communication'];
+
+    const gaps = params.targetJobProfile.focusAreas.filter(
+      (f) => !resumeLower.has(f.toLowerCase()),
+    );
+    const fundamentalExtras = isTech
+      ? ['Data Structures & Algorithms', 'System Design', 'Databases & SQL']
+      : ['Structured Case Framing', 'Metrics & ROI Analysis'];
+
+    const combinedTopics = Array.from(new Set([...gaps, ...fundamentalExtras])).slice(0, 6);
+    const recommendedImprovements: SkillGapRecommendation[] = combinedTopics.map(
+      (topic, idx) => ({
+        topic,
+        priority: idx < 3 ? 'high' : 'medium',
+        reason: `Key bridge area moving from ${params.currentRole} into ${params.targetJobProfile.title}.`,
+      }),
+    );
+
+    return {
+      transferableSkills,
+      recommendedImprovements,
+      gapSummary: `Moving from ${params.currentRole} to ${params.targetJobProfile.title}, you can leverage your ${transferableSkills.slice(0, 3).join(', ')} background while focusing first on ${combinedTopics.slice(0, 3).join(', ')}.`,
+    };
+  }
+
+  async generatePrepSeriesPlan(params: {
+    candidateName: string;
+    currentRole: string;
+    targetJobProfile: JobProfile;
+    experienceYears?: number;
+    preferredDifficulty: StartingDifficultyLevel;
+    focusImprovementAreas: string[];
+    transferableSkills: string[];
+    resumeSummary?: ParsedResumeSummary | null;
+  }): Promise<{
+    title: string;
+    summary: string;
+    rounds: GeneratedPrepRound[];
+  }> {
+    const focusPool = params.focusImprovementAreas.length
+      ? params.focusImprovementAreas
+      : params.targetJobProfile.focusAreas;
+
+    if (this.geminiClient) {
+      try {
+        const prompt = `Design a structured 5-round Mock Interview Prep Series for ${params.candidateName}.
+Current Role: ${params.currentRole} (${params.experienceYears ?? 'unknown'} years experience)
+Target Role: ${params.targetJobProfile.title} (${params.targetJobProfile.category} - ${params.targetJobProfile.level})
+Preferred Starting Difficulty: ${params.preferredDifficulty}
+Transferable Strengths: ${params.transferableSkills.join(', ') || 'General experience'}
+Candidate's Priority Areas to Improve: ${focusPool.join(', ')}
+Target Job Focus Areas: ${params.targetJobProfile.focusAreas.join(', ')}
+
+Create 5 progressive rounds ordered from foundational gap-building to full role simulation:
+- Round 1: Core gap warmup (${params.preferredDifficulty === 'Professional' ? 'Intermediate' : params.preferredDifficulty})
+- Rounds 2-3: Targeted deep dives on the candidate's weakest / selected improvement areas
+- Round 4: System/Strategy & Design round connecting their past experience to the target role
+- Round 5: Full End-to-End Mock Interview Simulation
+
+Return strict JSON:
+{
+  "title": string (e.g. "Full-Stack Developer → AI Engineer Prep Series"),
+  "summary": string (2 sentences explaining the 5-round progression),
+  "rounds": [
+    {
+      "roundNumber": number (1..5),
+      "title": string (e.g. "Python & DSA Foundations"),
+      "description": string (1-2 sentences on what this round tests),
+      "focusTopics": string[] (2-3 specific focus topics for this round),
+      "recommendedDifficulty": "Beginner" | "Intermediate" | "Professional",
+      "questionCount": number (4 or 5)
+    }
+  ]
+}`;
+
+        const res = await this.geminiClient.models.generateContent({
+          model: this.geminiModel,
+          contents: prompt,
+          config: { responseMimeType: 'application/json', temperature: 0.5 },
+        });
+        const parsed = this.safeJsonParse<{
+          title?: string;
+          summary?: string;
+          rounds?: GeneratedPrepRound[];
+        }>(res.text ?? '');
+
+        if (Array.isArray(parsed?.rounds) && parsed.rounds.length >= 3) {
+          const validRounds = parsed.rounds.slice(0, 6).map((r, idx) => ({
+            roundNumber: idx + 1,
+            title: r.title || `Round ${idx + 1}`,
+            description: r.description || 'Focused mock interview round.',
+            focusTopics:
+              Array.isArray(r.focusTopics) && r.focusTopics.length
+                ? r.focusTopics.slice(0, 4)
+                : focusPool.slice(0, 2),
+            recommendedDifficulty: (['Beginner', 'Intermediate', 'Professional'].includes(
+              r.recommendedDifficulty,
+            )
+              ? r.recommendedDifficulty
+              : params.preferredDifficulty) as StartingDifficultyLevel,
+            questionCount:
+              typeof r.questionCount === 'number' && r.questionCount >= 3 && r.questionCount <= 7
+                ? Math.round(r.questionCount)
+                : 5,
+          }));
+          return {
+            title:
+              parsed.title ||
+              `${params.currentRole} → ${params.targetJobProfile.title} Prep Series`,
+            summary:
+              parsed.summary ||
+              `A 5-round progressive roadmap tailored to your ${params.currentRole} background and target ${params.targetJobProfile.title} role.`,
+            rounds: validRounds,
+          };
+        }
+      } catch (err) {
+        this.logger.warn(`Gemini prep series generation failed, using fallback: ${String(err)}`);
+      }
+    }
+
+    const pickTopics = (startIdx: number, count = 2) => {
+      const merged = Array.from(
+        new Set([...focusPool, ...params.targetJobProfile.focusAreas]),
+      );
+      const out: string[] = [];
+      for (let i = 0; i < count; i++) {
+        out.push(merged[(startIdx + i) % merged.length]);
+      }
+      return out;
+    };
+
+    const step1Diff: StartingDifficultyLevel =
+      params.preferredDifficulty === 'Professional' ? 'Intermediate' : params.preferredDifficulty;
+    const step2Diff: StartingDifficultyLevel =
+      params.preferredDifficulty === 'Beginner' ? 'Beginner' : 'Intermediate';
+    const finalDiff: StartingDifficultyLevel =
+      params.preferredDifficulty === 'Beginner' ? 'Intermediate' : 'Professional';
+
+    return {
+      title: `${params.currentRole} → ${params.targetJobProfile.title} Prep Series`,
+      summary: `A 5-round personalized roadmap starting from your key focus areas (${focusPool.slice(0, 3).join(', ')}) and building up to full ${params.targetJobProfile.title} readiness.`,
+      rounds: [
+        {
+          roundNumber: 1,
+          title: `Foundations: ${pickTopics(0, 1)[0]}`,
+          description: `Warm up core concepts and build confidence around ${pickTopics(0, 2).join(' and ')}.`,
+          focusTopics: pickTopics(0, 2),
+          recommendedDifficulty: step1Diff,
+          questionCount: 4,
+        },
+        {
+          roundNumber: 2,
+          title: `Core Bridge: ${pickTopics(1, 1)[0]}`,
+          description: `Apply practical problem solving in ${pickTopics(1, 2).join(' and ')} tailored to your background.`,
+          focusTopics: pickTopics(1, 2),
+          recommendedDifficulty: step2Diff,
+          questionCount: 5,
+        },
+        {
+          roundNumber: 3,
+          title: `Deep Dive: ${pickTopics(2, 1)[0]}`,
+          description: `Probe edge cases, tradeoffs, and measurable outcomes across ${pickTopics(2, 2).join(' and ')}.`,
+          focusTopics: pickTopics(2, 2),
+          recommendedDifficulty: params.preferredDifficulty,
+          questionCount: 5,
+        },
+        {
+          roundNumber: 4,
+          title: 'Architecture & Role Scenarios',
+          description: `Connect your ${params.currentRole} strengths with end-to-end ${params.targetJobProfile.title} decision making.`,
+          focusTopics: pickTopics(3, 3),
+          recommendedDifficulty: finalDiff,
+          questionCount: 5,
+        },
+        {
+          roundNumber: 5,
+          title: 'Full Role Simulation',
+          description: `Complete mixed-topic interview simulating a real ${params.targetJobProfile.title} loop.`,
+          focusTopics: Array.from(
+            new Set([...focusPool.slice(0, 2), ...params.targetJobProfile.focusAreas.slice(0, 2)]),
+          ),
+          recommendedDifficulty: finalDiff,
+          questionCount: 5,
+        },
+      ],
+    };
+  }
+
+  private buildCandidateContextBlock(params: {
+    candidateName: string;
+    targetRole?: string | null;
+    jobProfile: JobProfile;
+    resumeSummary?: ParsedResumeSummary | null;
+    resumeText?: string | null;
+    maxResumeChars: number;
+  }): string {
+    const skills = params.resumeSummary?.skills?.length
+      ? params.resumeSummary.skills.join(', ')
+      : 'Not specified';
+    const highlights = params.resumeSummary?.highlights?.length
+      ? params.resumeSummary.highlights.map((h) => `  - ${h}`).join('\n')
+      : '  - Not specified';
+    const education = params.resumeSummary?.education?.length
+      ? params.resumeSummary.education.join('; ')
+      : 'Not specified';
+    const resumeExcerpt = params.resumeText?.trim()
+      ? params.resumeText.trim().slice(0, params.maxResumeChars)
+      : 'No full resume text uploaded.';
+
+    return `Candidate Profile:
+- Name: ${params.candidateName}${params.targetRole ? `\n- Candidate Stated Target Role: ${params.targetRole}` : ''}
+- Experience Level (from resume): ${params.resumeSummary?.experienceLevel || 'Not specified'}
+- Extracted Skills: ${skills}
+- Education: ${education}
+- Resume Highlights:
+${highlights}
+- Resume Excerpt:
+${resumeExcerpt}
+
+Target Job Profile:
+- Role: ${params.jobProfile.title} (${params.jobProfile.level})
+- Industry / Category: ${params.jobProfile.category}
+- Role Description: ${params.jobProfile.description}
+- Core Focus Areas: ${params.jobProfile.focusAreas.join(', ')}`;
   }
 
   private ensurePrepPulseWelcome(question: string): string {

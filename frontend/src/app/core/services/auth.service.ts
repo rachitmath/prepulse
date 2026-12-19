@@ -39,10 +39,14 @@ export class AuthService {
   refreshMe() {
     return this.http.get<User>('/api/auth/me').pipe(
       tap((user) => {
-        this._user.set(user);
-        localStorage.setItem(USER_KEY, JSON.stringify(user));
+        this.updateStoredUser(user);
       }),
     );
+  }
+
+  updateStoredUser(user: User) {
+    this._user.set(user);
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
   }
 
   logout() {

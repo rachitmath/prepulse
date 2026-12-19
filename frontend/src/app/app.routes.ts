@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/guards/auth.guard';
+import { profileCompleteGuard } from './core/guards/profile-complete.guard';
 
 export const routes: Routes = [
   {
@@ -8,8 +9,16 @@ export const routes: Routes = [
       import('./pages/auth/auth.component').then((m) => m.AuthComponent),
   },
   {
-    path: 'dashboard',
+    path: 'profile-setup',
     canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/profile-setup/profile-setup.component').then(
+        (m) => m.ProfileSetupComponent,
+      ),
+  },
+  {
+    path: 'dashboard',
+    canActivate: [authGuard, profileCompleteGuard],
     loadComponent: () =>
       import('./pages/dashboard/dashboard.component').then(
         (m) => m.DashboardComponent,

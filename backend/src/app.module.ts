@@ -10,11 +10,14 @@ import { Resume } from './entities/resume.entity.js';
 import { JobProfile } from './entities/job-profile.entity.js';
 import { InterviewSession } from './entities/interview-session.entity.js';
 import { InterviewMessage } from './entities/interview-message.entity.js';
+import { PrepSeries } from './entities/prep-series.entity.js';
+import { PrepRound } from './entities/prep-round.entity.js';
 import { AiModule } from './ai/ai.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { JobProfilesModule } from './job-profiles/job-profiles.module.js';
 import { ResumesModule } from './resumes/resumes.module.js';
 import { InterviewsModule } from './interviews/interviews.module.js';
+import { ProfileModule } from './profile/profile.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -47,7 +50,15 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
             type: 'postgres',
             url: databaseUrl,
             ssl: useSsl ? { rejectUnauthorized: false } : false,
-            entities: [User, Resume, JobProfile, InterviewSession, InterviewMessage],
+            entities: [
+              User,
+              Resume,
+              JobProfile,
+              InterviewSession,
+              InterviewMessage,
+              PrepSeries,
+              PrepRound,
+            ],
             synchronize,
           };
         }
@@ -68,7 +79,15 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
           password,
           database,
           ssl: useSsl ? { rejectUnauthorized: false } : false,
-          entities: [User, Resume, JobProfile, InterviewSession, InterviewMessage],
+          entities: [
+            User,
+            Resume,
+            JobProfile,
+            InterviewSession,
+            InterviewMessage,
+            PrepSeries,
+            PrepRound,
+          ],
           synchronize,
         };
       },
@@ -78,6 +97,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     JobProfilesModule,
     ResumesModule,
     InterviewsModule,
+    ProfileModule,
   ],
   controllers: [AppController],
   providers: [AppService],

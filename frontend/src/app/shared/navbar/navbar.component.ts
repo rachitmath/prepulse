@@ -20,7 +20,10 @@ import { ApiService } from '../../core/services/api.service';
 
         <nav class="nav-links">
           <a routerLink="/dashboard" routerLinkActive="active" class="nav-link">
-            Setup & History
+            Prep Series &amp; Studio
+          </a>
+          <a routerLink="/profile-setup" routerLinkActive="active" class="nav-link">
+            Career Profile
           </a>
         </nav>
 

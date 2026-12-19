@@ -72,12 +72,21 @@ export class AuthService {
     };
   }
 
-  private sanitizeUser(user: User) {
+  sanitizeUser(user: User) {
     return {
       id: user.id,
       fullName: user.fullName,
       email: user.email,
+      currentRole: user.currentRole ?? null,
       targetRole: user.targetRole ?? null,
+      targetJobProfileId: user.targetJobProfileId ?? null,
+      experienceYears: user.experienceYears ?? null,
+      preferredDifficulty: user.preferredDifficulty ?? 'Intermediate',
+      primaryResumeId: user.primaryResumeId ?? null,
+      focusImprovementAreas: user.focusImprovementAreas ?? [],
+      transferableSkills: user.transferableSkills ?? [],
+      skillGapSummary: user.skillGapSummary ?? null,
+      profileCompleted: Boolean(user.profileCompleted),
       createdAt: user.createdAt,
     };
   }

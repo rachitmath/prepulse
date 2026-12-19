@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import { InterviewSession } from '../entities/interview-session.entity.js';
 import { InterviewMessage } from '../entities/interview-message.entity.js';
 import { User } from '../entities/user.entity.js';
+import { PrepRound } from '../entities/prep-round.entity.js';
 import { JobProfilesService } from '../job-profiles/job-profiles.service.js';
 import { ResumesService } from '../resumes/resumes.service.js';
 import { AiService } from '../ai/ai.service.js';
@@ -27,6 +28,8 @@ export class InterviewsService {
     private readonly messagesRepo: Repository<InterviewMessage>,
     @InjectRepository(User)
     private readonly usersRepo: Repository<User>,
+    @InjectRepository(PrepRound)
+    private readonly roundsRepo: Repository<PrepRound>,
     private readonly jobProfilesService: JobProfilesService,
     private readonly resumesService: ResumesService,
     private readonly aiService: AiService,
@@ -104,11 +107,13 @@ export class InterviewsService {
     const recent = await this.getRecentAiHistory(userId, session.jobProfileId);
     const opening = await this.aiService.generateOpeningQuestion({
       candidateName: user?.fullName || 'Candidate',
+      targetRole: user?.targetRole ?? null,
       jobProfile: session.jobProfile,
       resumeSummary: session.resume?.parsedSummary ?? null,
       resumeText: session.resume?.extractedText ?? null,
       totalQuestions: session.totalQuestions,
       startingDifficulty: session.startingDifficulty,
+      customFocusTopics: session.customFocusTopics ?? null,
       previousQuestions: recent.questions,
       previousTopics: recent.openingTopics,
     });
@@ -156,13 +161,16 @@ export class InterviewsService {
     const recent = await this.getRecentAiHistory(userId, session.jobProfileId);
     const evalResult = await this.aiService.evaluateAndGenerateNext({
       candidateName: user?.fullName || 'Candidate',
+      targetRole: user?.targetRole ?? null,
       jobProfile: session.jobProfile,
       resumeSummary: session.resume?.parsedSummary ?? null,
+      resumeText: session.resume?.extractedText ?? null,
       history: session.messages,
       answer: dto.answer.trim(),
       questionNumber: currentTurn,
       totalQuestions: session.totalQuestions,
       currentDifficulty: session.currentDifficulty,
+      customFocusTopics: session.customFocusTopics ?? null,
       deliveryMetrics: dto.deliveryMetrics,
       screenSnapshotBase64: dto.screenSnapshotBase64,
       cameraEnabled,
@@ -280,8 +288,12 @@ export class InterviewsService {
 
     const report = await this.aiService.generateFinalReport({
       candidateName: user?.fullName || 'Candidate',
+      targetRole: user?.targetRole ?? null,
       jobProfile: session.jobProfile,
       resumeSummary: session.resume?.parsedSummary ?? null,
+      resumeText: session.resume?.extractedText ?? null,
+      startingDifficulty: session.startingDifficulty,
+      currentDifficulty: session.currentDifficulty,
       history: session.messages || [],
       durationSeconds,
     });
@@ -306,6 +318,13 @@ export class InterviewsService {
       strengths: report.strengths,
       topicsToPrepare: report.topicsToPrepare,
     });
+
+    if (session.prepRoundId) {
+      await this.roundsRepo.update(session.prepRoundId, {
+        status: 'completed',
+        score: report.overallScore,
+      });
+    }
 
     return this.findOne(session.id, userId);
   }

@@ -1,12 +1,15 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { NavbarComponent } from '../../shared/navbar/navbar.component';
 import { ApiService } from '../../core/services/api.service';
+import { AuthService } from '../../core/services/auth.service';
 import {
   InterviewSession,
   JobProfile,
+  PrepRound,
+  PrepSeries,
   Resume,
   StartingDifficultyLevel,
 } from '../../core/models/api.models';
@@ -14,7 +17,7 @@ import {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [FormsModule, DatePipe, NavbarComponent],
+  imports: [FormsModule, DatePipe, RouterLink, NavbarComponent],
   template: `
     <app-navbar />
 
@@ -47,6 +50,102 @@ import {
       @if (error()) {
         <div class="error-banner">{{ error() }}</div>
       }
+
+      @if (activeSeries(); as series) {
+        <!-- PERSONALIZED INTERVIEW PREP SERIES -->
+        <section class="card series-panel">
+          <div class="series-head">
+            <div>
+              <span class="badge">
+                Personalized Prep Series • {{ seriesCompletedCount() }} / {{ series.rounds.length }} Rounds Completed
+              </span>
+              <h2>{{ series.title }}</h2>
+              <p class="subtitle-sm">{{ series.summary }}</p>
+            </div>
+            <div class="series-actions">
+              <a routerLink="/profile-setup" class="btn btn-secondary btn-xs">
+                Edit Career Profile
+              </a>
+              <button
+                type="button"
+                class="btn btn-secondary btn-xs"
+                [disabled]="regeneratingSeries()"
+                (click)="regenerateSeries()"
+              >
+                {{ regeneratingSeries() ? 'Regenerating...' : '↻ Regenerate Series' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="series-chips">
+            <span class="chips-lbl">Your Focus Gaps:</span>
+            @for (area of series.focusAreas; track area) {
+              <span class="skill-chip">{{ area }}</span>
+            }
+          </div>
+
+          <div class="rounds-grid">
+            @for (round of series.rounds; track round.id) {
+              <div class="round-card" [class.completed]="round.status === 'completed'">
+                <div class="round-top">
+                  <span class="round-num">Round {{ round.roundNumber }}</span>
+                  @if (round.status === 'completed' && round.score !== null && round.score !== undefined) {
+                    <span class="score-pill high">Score {{ round.score }}/100</span>
+                  } @else if (round.status === 'in_progress') {
+                    <span class="status-pill">In Progress</span>
+                  } @else {
+                    <span class="round-diff">{{ round.recommendedDifficulty }}</span>
+                  }
+                </div>
+
+                <div class="round-title">{{ round.title }}</div>
+                <div class="round-desc">{{ round.description }}</div>
+
+                <div class="skills-row">
+                  @for (topic of round.focusTopics; track topic) {
+                    <span class="skill-chip subtle">{{ topic }}</span>
+                  }
+                </div>
+
+                <div class="round-foot">
+                  <span class="round-q">{{ round.questionCount }} questions</span>
+                  @if (round.status === 'completed' && round.interviewSessionId) {
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-xs"
+                      (click)="openReport(round.interviewSessionId)"
+                    >
+                      View Report
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      class="btn btn-primary btn-xs"
+                      [disabled]="startingRoundId() === round.id"
+                      (click)="launchRound(round)"
+                    >
+                      {{
+                        startingRoundId() === round.id
+                          ? 'Starting...'
+                          : round.status === 'in_progress'
+                            ? 'Continue Round'
+                            : 'Start Round →'
+                      }}
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </section>
+      }
+
+      <div class="adhoc-header">
+        <div>
+          <h2>Quick Ad-Hoc Interview</h2>
+          <p class="subtitle-sm">Want a standalone practice session outside your series? Configure one below.</p>
+        </div>
+      </div>
 
       <section class="setup-grid">
         <!-- STEP 1: RESUME UPLOAD -->
@@ -815,6 +914,99 @@ import {
         padding: 7px 12px;
         font-size: 0.8rem;
       }
+      .series-panel {
+        padding: 24px;
+        display: grid;
+        gap: 16px;
+        border-color: rgba(99, 102, 241, 0.35);
+      }
+      .series-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .series-head h2 {
+        margin: 10px 0 4px;
+        font-size: 1.3rem;
+      }
+      .series-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .series-chips {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px;
+      }
+      .chips-lbl {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+      }
+      .rounds-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 12px;
+      }
+      .round-card {
+        padding: 15px;
+        border-radius: 13px;
+        border: 1px solid var(--border-subtle);
+        background: rgba(9, 13, 22, 0.7);
+        display: grid;
+        gap: 9px;
+        align-content: space-between;
+      }
+      .round-card.completed {
+        border-color: rgba(16, 185, 129, 0.4);
+        background: rgba(16, 185, 129, 0.06);
+      }
+      .round-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      .round-num {
+        font-size: 0.74rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #818cf8;
+      }
+      .round-diff {
+        font-size: 0.73rem;
+        color: var(--text-secondary);
+        font-weight: 600;
+      }
+      .round-title {
+        font-weight: 700;
+        font-size: 0.95rem;
+      }
+      .round-desc {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        line-height: 1.45;
+      }
+      .round-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 6px;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+      }
+      .round-q {
+        font-size: 0.76rem;
+        color: var(--text-secondary);
+      }
+      .adhoc-header h2 {
+        margin: 4px 0 2px;
+        font-size: 1.15rem;
+      }
       .empty-hint {
         padding: 18px;
         border-radius: 12px;
@@ -837,11 +1029,15 @@ import {
 })
 export class DashboardComponent implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
   readonly resumes = signal<Resume[]>([]);
   readonly profiles = signal<JobProfile[]>([]);
   readonly interviews = signal<InterviewSession[]>([]);
+  readonly activeSeries = signal<PrepSeries | null>(null);
+  readonly regeneratingSeries = signal(false);
+  readonly startingRoundId = signal<string | null>(null);
 
   readonly selectedResumeId = signal<string | null>(null);
   readonly selectedProfileId = signal<string | null>(null);
@@ -891,6 +1087,11 @@ export class DashboardComponent implements OnInit {
     () => this.interviews().filter((s) => s.status === 'completed').length,
   );
 
+  readonly seriesCompletedCount = computed(() => {
+    const rounds = this.activeSeries()?.rounds || [];
+    return rounds.filter((r) => r.status === 'completed').length;
+  });
+
   readonly averageScore = computed(() => {
     const scored = this.interviews().filter(
       (s) => s.status === 'completed' && typeof s.overallScore === 'number',
@@ -928,6 +1129,53 @@ export class DashboardComponent implements OnInit {
     this.api.getInterviews().subscribe({
       next: (list) => this.interviews.set(list),
       error: () => {},
+    });
+
+    this.api.getProfileOverview().subscribe({
+      next: (res) => {
+        this.auth.updateStoredUser(res.user);
+        this.activeSeries.set(res.activeSeries);
+        if (res.user.primaryResumeId) {
+          this.selectedResumeId.set(res.user.primaryResumeId);
+        }
+        if (res.user.targetJobProfileId) {
+          this.selectedProfileId.set(res.user.targetJobProfileId);
+        }
+        if (res.user.preferredDifficulty) {
+          this.startingDifficulty.set(res.user.preferredDifficulty);
+        }
+      },
+      error: () => {},
+    });
+  }
+
+  regenerateSeries() {
+    this.error.set('');
+    this.regeneratingSeries.set(true);
+    this.api.regeneratePrepSeries().subscribe({
+      next: (res) => {
+        this.regeneratingSeries.set(false);
+        this.activeSeries.set(res.activeSeries);
+      },
+      error: (err) => {
+        this.regeneratingSeries.set(false);
+        this.error.set(err?.error?.message || 'Failed to regenerate prep series.');
+      },
+    });
+  }
+
+  launchRound(round: PrepRound) {
+    this.error.set('');
+    this.startingRoundId.set(round.id);
+    this.api.startPrepRound(round.id).subscribe({
+      next: (res) => {
+        this.startingRoundId.set(null);
+        void this.router.navigate(['/interview', res.session.id]);
+      },
+      error: (err) => {
+        this.startingRoundId.set(null);
+        this.error.set(err?.error?.message || 'Could not start interview round.');
+      },
     });
   }
 

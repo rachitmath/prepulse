@@ -2,8 +2,65 @@ export interface User {
   id: string;
   fullName: string;
   email: string;
+  currentRole: string | null;
   targetRole: string | null;
+  targetJobProfileId: string | null;
+  experienceYears: number | null;
+  preferredDifficulty: StartingDifficultyLevel;
+  primaryResumeId: string | null;
+  focusImprovementAreas: string[];
+  transferableSkills: string[];
+  skillGapSummary: string | null;
+  profileCompleted: boolean;
   createdAt: string;
+}
+
+export interface SkillGapRecommendation {
+  topic: string;
+  reason: string;
+  priority: 'high' | 'medium';
+}
+
+export interface SkillGapAnalysis {
+  transferableSkills: string[];
+  recommendedImprovements: SkillGapRecommendation[];
+  gapSummary: string;
+}
+
+export interface PrepRound {
+  id: string;
+  seriesId: string;
+  roundNumber: number;
+  title: string;
+  description: string;
+  focusTopics: string[];
+  recommendedDifficulty: StartingDifficultyLevel;
+  questionCount: number;
+  status: 'pending' | 'in_progress' | 'completed';
+  interviewSessionId?: string | null;
+  score?: number | null;
+  createdAt: string;
+}
+
+export interface PrepSeries {
+  id: string;
+  userId: string;
+  jobProfileId: string;
+  jobProfile: JobProfile;
+  resumeId?: string | null;
+  resume?: Resume | null;
+  title: string;
+  summary: string;
+  focusAreas: string[];
+  isActive: boolean;
+  rounds: PrepRound[];
+  createdAt: string;
+}
+
+export interface ProfileOverviewResponse {
+  user: User;
+  primaryResume: Resume | null;
+  activeSeries: PrepSeries | null;
 }
 
 export interface AuthResponse {

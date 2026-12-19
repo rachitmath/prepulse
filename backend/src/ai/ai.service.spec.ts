@@ -151,7 +151,50 @@ describe('AiService (Mock Fallback Mode)', () => {
       startingDifficulty: 'Intermediate',
       totalQuestions: 5,
     });
+    expect(opening.question).toContain('Welcome to PrepPulse');
     expect(opening.question).toContain('Priya');
     expect(opening.question).not.toContain('distributed systems');
+  });
+
+  it('detects skill gaps and generates a 5-round prep series for career switchers', async () => {
+    const aiRole: JobProfile = {
+      id: 'profile-ai',
+      slug: 'ai-llm-engineer',
+      title: 'AI / LLM Application Engineer',
+      category: 'AI & ML',
+      level: 'Mid-Level / Senior',
+      description: 'LLM apps, RAG, evaluation, and scalable AI APIs',
+      focusAreas: ['LLM Prompt & Schema Design', 'RAG & Vector Retrieval', 'AI Evaluation & Guardrails'],
+      isDefault: true,
+      createdAt: new Date(),
+    };
+
+    const gaps = await service.analyzeSkillGaps({
+      currentRole: 'Full-Stack Developer',
+      targetJobProfile: aiRole,
+      experienceYears: 4,
+      resumeSummary: {
+        skills: ['TypeScript', 'Angular', 'NestJS', 'PostgreSQL'],
+        experienceLevel: 'Mid-Level (4+ yrs)',
+        highlights: ['Built REST APIs and Angular dashboards'],
+        education: [],
+      },
+    });
+
+    expect(gaps.transferableSkills).toContain('TypeScript');
+    expect(gaps.recommendedImprovements.length).toBeGreaterThan(2);
+
+    const series = await service.generatePrepSeriesPlan({
+      candidateName: 'Rachit',
+      currentRole: 'Full-Stack Developer',
+      targetJobProfile: aiRole,
+      experienceYears: 4,
+      preferredDifficulty: 'Intermediate',
+      focusImprovementAreas: ['Data Structures & Algorithms', 'System Design', 'Python', 'RAG & Vector Retrieval'],
+      transferableSkills: gaps.transferableSkills,
+    });
+
+    expect(series.rounds.length).toBe(5);
+    expect(series.rounds[0].focusTopics.length).toBeGreaterThan(0);
   });
 });

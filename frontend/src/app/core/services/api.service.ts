@@ -7,7 +7,10 @@ import {
   InterviewMessage,
   InterviewSession,
   JobProfile,
+  PrepRound,
+  ProfileOverviewResponse,
   Resume,
+  SkillGapAnalysis,
   StartingDifficultyLevel,
 } from '../models/api.models';
 
@@ -107,5 +110,46 @@ export class ApiService {
     return this.http.post<InterviewSession>(`/api/interviews/${id}/finish`, {
       durationSeconds,
     });
+  }
+
+  getProfileOverview() {
+    return this.http.get<ProfileOverviewResponse>('/api/profile');
+  }
+
+  analyzeSkillGaps(payload: {
+    currentRole: string;
+    targetJobProfileId: string;
+    resumeId?: string;
+    experienceYears?: number;
+  }) {
+    return this.http.post<SkillGapAnalysis>('/api/profile/analyze-gaps', payload);
+  }
+
+  saveProfile(payload: {
+    fullName?: string;
+    currentRole: string;
+    targetJobProfileId: string;
+    experienceYears?: number;
+    preferredDifficulty?: StartingDifficultyLevel;
+    primaryResumeId?: string;
+    focusImprovementAreas: string[];
+    transferableSkills?: string[];
+    skillGapSummary?: string;
+  }) {
+    return this.http.put<ProfileOverviewResponse>('/api/profile', payload);
+  }
+
+  regeneratePrepSeries() {
+    return this.http.post<ProfileOverviewResponse>(
+      '/api/profile/series/regenerate',
+      {},
+    );
+  }
+
+  startPrepRound(roundId: string) {
+    return this.http.post<{ session: InterviewSession; round: PrepRound }>(
+      `/api/profile/series/rounds/${roundId}/start`,
+      {},
+    );
   }
 }

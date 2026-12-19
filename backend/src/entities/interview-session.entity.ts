@@ -72,6 +72,12 @@ export class InterviewSession {
   @Column({ type: 'int', nullable: true })
   averageConfidence?: number | null;
 
+  @Column('uuid', { nullable: true })
+  prepRoundId?: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  customFocusTopics?: string[] | null;
+
   @Column({ type: 'int', default: 0 })
   durationSeconds: number;
 
